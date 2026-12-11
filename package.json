@@ -1,0 +1,45 @@
+{
+  "name": "macbook-intake-inventory",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --turbopack",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "dev:phone": "next dev -H 0.0.0.0 -p 3000"
+  },
+  "dependencies": {
+    "@ai-sdk/anthropic": "^4.0.119",
+    "@ai-sdk/google": "^4.0.137",
+    "@ai-sdk/openai": "^4.0.133",
+    "@ai-sdk/react": "^4.0.199",
+    "@supabase/supabase-js": "^2.49.4",
+    "ai": "^7.1.4",
+    "browser-image-compression": "^2.0.2",
+    "clsx": "^2.1.1",
+    "idb": "^8.0.2",
+    "lucide-react": "^0.511.0",
+    "next": "^15.3.2",
+    "qrcode": "^1.5.4",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "tailwind-merge": "^3.3.0",
+    "xlsx": "^0.18.5",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.7",
+    "@types/node": "^22.15.18",
+    "@types/qrcode": "^1.5.5",
+    "@types/react": "^19.1.4",
+    "@types/react-dom": "^19.1.4",
+    "@vitejs/plugin-react": "^4.4.1",
+    "tailwindcss": "^4.1.7",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.3"
+  }
+}
