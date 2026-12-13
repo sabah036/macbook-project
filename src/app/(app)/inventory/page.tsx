@@ -1,10 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Archive,
   Camera,
+  ChevronLeft,
   ChevronRight,
   Laptop,
   MoreVertical,
@@ -15,11 +16,15 @@ import {
   Search,
   ShoppingBag,
   SlidersHorizontal,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { formatBDT } from '@/lib/format/currency';
 import { buildListingTitle } from '@/lib/listings/template-builder';
+import { checkedPriceFor } from '@/lib/pricing/used-price';
 import type { UnitRecord } from '@/types/inventory';
+import { ConditionBadge } from '@/components/units/ConditionBadge';
+import { parseConditionFilter, type ConditionFilter } from '@/lib/units/condition';
 
 type InventoryRow = UnitRecord & { days_in_stock: number };
 
@@ -48,6 +53,25 @@ const SALE_CHANNELS = [
   ['facebook', 'Facebook'],
 ] as const;
 const PAYMENT_METHODS = ['Cash', 'bKash', 'Card'];
+
+const CONDITION_CHIPS: { value: ConditionFilter; label: string }[] = [
+  { value: 'any', label: 'All' },
+  { value: 'new', label: 'New' },
+  { value: 'used', label: 'Pre-owned' },
+];
+const PAGE_SIZE = 20;
+
+/** Page numbers to show around the current page, with gaps: 1 … 4 5 6 … 12 */
+function pageList(page: number, pages: number): (number | null)[] {
+  const want = new Set([1, pages, page - 1, page, page + 1].filter((n) => n >= 1 && n <= pages));
+  const sorted = [...want].sort((a, b) => a - b);
+  const out: (number | null)[] = [];
+  sorted.forEach((n, i) => {
+    if (i > 0 && n - sorted[i - 1] > 1) out.push(null);
+    out.push(n);
+  });
+  return out;
+}
 
 const CHIPS = ['M1', 'M1 Pro', 'M2', 'M2 Pro', 'M3', 'M3 Pro', 'M4', 'M4 Pro', 'Intel'];
 const RAMS = [8, 16, 18, 24, 32, 36, 48, 64];
@@ -82,13 +106,20 @@ function Chip({
 export default function InventoryPage() {
   const [showAdd, setShowAdd] = useState(false);
   const [units, setUnits] = useState<InventoryRow[]>([]);
-  const [q, setQ] = useState('');
-  const [status, setStatus] = useState('published,reserved');
-  const [chip, setChip] = useState('');
-  const [ram, setRam] = useState('');
-  const [minDays, setMinDays] = useState('');
+  const [q, setQRaw] = useState('');
+  const [status, setStatusRaw] = useState('published,reserved');
+  const [chip, setChipRaw] = useState('');
+  const [ram, setRamRaw] = useState('');
+  const [minDays, setMinDaysRaw] = useState('');
   const [loading, setLoading] = useState(true);
   const [showFilters, setShowFilters] = useState(false);
+  const [condition, setConditionRaw] = useState<ConditionFilter>('any');
+  // Paging: the page number is kept in the URL (?page=3) so Back from a unit returns here.
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [pages, setPages] = useState(1);
+  // false until page and condition have been read from the URL: nothing is fetched or rewritten before
+  const [restored, setRestored] = useState(false);
 
   // Row actions: a per-row "⋮" menu for status changes, and a sheet for recording a sale
   const [menuForId, setMenuForId] = useState<string | null>(null);
@@ -105,8 +136,46 @@ export default function InventoryPage() {
 
   const activeFilterCount = [chip, ram, minDays].filter(Boolean).length;
 
+  // Restore page and condition from the URL once, on first load
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const p = Number(sp.get('page'));
+    if (p > 1) setPage(Math.floor(p));
+    setConditionRaw(parseConditionFilter(sp.get('condition')));
+    setRestored(true);
+  }, []);
+
+  // Any change of search or filters starts again at page 1 (done in the setters, so restoring
+  // the page from the URL on first load is never undone)
+  const filterSetter =
+    <T,>(set: (v: T) => void) =>
+    (v: T) => {
+      set(v);
+      setPage(1);
+    };
+  const setQ = filterSetter(setQRaw);
+  const setStatus = filterSetter(setStatusRaw);
+  const setChip = filterSetter(setChipRaw);
+  const setRam = filterSetter(setRamRaw);
+  const setMinDays = filterSetter(setMinDaysRaw);
+  const setCondition = filterSetter(setConditionRaw);
+
+  // Keep the URL in step without adding history entries
+  useEffect(() => {
+    if (!restored) return;
+    const url = new URL(window.location.href);
+    if (page > 1) url.searchParams.set('page', String(page));
+    else url.searchParams.delete('page');
+    if (condition !== 'any') url.searchParams.set('condition', condition);
+    else url.searchParams.delete('condition');
+    window.history.replaceState(window.history.state, '', url);
+  }, [page, condition, restored]);
+
   const fetchUnits = useCallback(() => {
     const params = new URLSearchParams();
+    params.set('page', String(page));
+    params.set('pageSize', String(PAGE_SIZE));
+    if (condition !== 'any') params.set('condition', condition);
     if (q) params.set('q', q);
     if (status) params.set('status', status);
     if (chip) params.set('chip', chip);
@@ -117,17 +186,22 @@ export default function InventoryPage() {
       .then((r) => r.json())
       .then((d) => {
         setUnits(d.units ?? []);
+        setTotal(d.total ?? (d.units ?? []).length);
+        setPages(d.pages ?? 1);
+        // A sale or archive can empty the last page: step back to the new last page
+        if (d.pages && page > d.pages) setPage(d.pages);
         setLoading(false);
       })
       .catch(() => setLoading(false));
-  }, [q, status, chip, ram, minDays]);
+  }, [q, status, chip, ram, minDays, condition, page]);
 
   useEffect(() => {
+    if (!restored) return;
     const timer = setTimeout(() => {
       void fetchUnits();
     }, 180);
     return () => clearTimeout(timer);
-  }, [fetchUnits]);
+  }, [fetchUnits, restored]);
 
   const changeStatus = async (id: string, newStatus: string, extra?: Record<string, unknown>) => {
     setMenuForId(null);
@@ -195,15 +269,23 @@ export default function InventoryPage() {
         <div className="flex items-baseline gap-2">
           <h1 className="text-2xl font-bold text-slate-900">Stock</h1>
           <span className="text-xs font-medium text-slate-500">
-            {loading ? '…' : `${units.length} unit${units.length === 1 ? '' : 's'}`}
+            {loading ? '…' : `${total} unit${total === 1 ? '' : 's'}`}
           </span>
         </div>
+        <div className="flex items-center gap-2">
+        <Link
+          href="/inventory/recommend"
+          aria-label="Buyer match"
+          className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-800"
+        >
+          <Sparkles className="h-3.5 w-3.5" /> Match
+        </Link>
         <div className="relative">
           <button
             type="button"
             onClick={() => setShowAdd((v) => !v)}
             aria-expanded={showAdd}
-            className="inline-flex items-center gap-1 rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-60"
+            className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-60"
           >
             <Plus className="h-3.5 w-3.5" /> Add MacBook
           </button>
@@ -231,6 +313,7 @@ export default function InventoryPage() {
               </div>
             </>
           )}
+        </div>
         </div>
       </div>
 
@@ -266,6 +349,23 @@ export default function InventoryPage() {
           <Chip key={c.value} active={status === c.value} onClick={() => setStatus(c.value)}>
             {c.label}
           </Chip>
+        ))}
+      </div>
+
+      {/* New / Pre-owned */}
+      <div role="group" aria-label="Condition" className="flex rounded-xl bg-slate-200/70 p-0.5">
+        {CONDITION_CHIPS.map((c) => (
+          <button
+            key={c.value}
+            type="button"
+            aria-pressed={condition === c.value}
+            onClick={() => setCondition(c.value)}
+            className={`flex-1 rounded-[10px] py-1.5 text-xs font-semibold transition ${
+              condition === c.value ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+            }`}
+          >
+            {c.label}
+          </button>
         ))}
       </div>
 
@@ -340,17 +440,12 @@ export default function InventoryPage() {
                       {u.model_family ? buildListingTitle(u) : 'Specs pending'}
                     </div>
                     <div className="mt-0.5 flex items-center gap-1.5 overflow-hidden whitespace-nowrap text-xs text-slate-500">
+                      <ConditionBadge grade={u.condition_grade} className="!px-1.5 !py-0 !text-[10px]" />
                       <span className="font-mono">{u.internal_code}</span>
                       <span>·</span>
                       <span className={u.days_in_stock >= 30 ? 'font-medium text-rose-600' : ''}>
                         {u.days_in_stock}d
                       </span>
-                      {u.condition_grade === 'sealed' && (
-                        <>
-                          <span>·</span>
-                          <span className="font-semibold text-emerald-700">New</span>
-                        </>
-                      )}
                       {u.cycle_count !== null && u.cycle_count !== undefined && (
                         <>
                           <span>·</span>
@@ -443,6 +538,64 @@ export default function InventoryPage() {
         </ul>
       )}
 
+      {!loading && total > 0 && (
+        <nav aria-label="Pages" className="flex flex-col items-center gap-2 pb-2">
+          <p className="text-xs text-slate-500">
+            Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} of {total}
+          </p>
+          {pages > 1 && (
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setPage((p) => Math.max(1, p - 1));
+                  window.scrollTo({ top: 0 });
+                }}
+                disabled={page <= 1}
+                aria-label="Previous page"
+                className="rounded-lg border border-slate-200 bg-white p-2 text-slate-700 disabled:opacity-40"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              {pageList(page, pages).map((n, i) =>
+                n === null ? (
+                  <span key={`gap-${i}`} className="px-1 text-xs text-slate-400">
+                    …
+                  </span>
+                ) : (
+                  <button
+                    key={n}
+                    type="button"
+                    aria-current={n === page ? 'page' : undefined}
+                    onClick={() => {
+                      setPage(n);
+                      window.scrollTo({ top: 0 });
+                    }}
+                    className={`min-w-9 rounded-lg px-2.5 py-1.5 text-xs font-semibold ${
+                      n === page ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-700'
+                    }`}
+                  >
+                    {n}
+                  </button>
+                ),
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setPage((p) => Math.min(pages, p + 1));
+                  window.scrollTo({ top: 0 });
+                }}
+                disabled={page >= pages}
+                aria-label="Next page"
+                className="rounded-lg border border-slate-200 bg-white p-2 text-slate-700 disabled:opacity-40"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+        </nav>
+      )}
+
       {/* Filter sheet */}
       {showFilters && (
         <div
@@ -501,7 +654,7 @@ export default function InventoryPage() {
               onClick={() => setShowFilters(false)}
               className="w-full rounded-xl bg-slate-900 py-3.5 text-sm font-semibold text-white"
             >
-              Show {units.length} unit{units.length === 1 ? '' : 's'}
+              Show {total} unit{total === 1 ? '' : 's'}
             </button>
           </div>
         </div>
@@ -552,6 +705,22 @@ export default function InventoryPage() {
                 className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base font-semibold"
               />
             </label>
+
+            {(() => {
+              const check = checkedPriceFor(saleUnit, Number(soldPrice) || null);
+              if (!check?.warning) return null;
+              return (
+                <div
+                  className={`rounded-lg px-2.5 py-1.5 text-xs font-medium ${
+                    check.warning === 'too_cheap' ? 'bg-amber-50 text-amber-800' : 'bg-rose-50 text-rose-800'
+                  }`}
+                >
+                  {check.warning === 'too_cheap'
+                    ? `This is well below similar machines (around ${formatBDT(check.price)}). Worth double-checking.`
+                    : `This is well above similar machines (around ${formatBDT(check.price)}).`}
+                </div>
+              );
+            })()}
 
             <div className="space-y-1">
               <span className="text-xs font-medium text-slate-600">Where</span>

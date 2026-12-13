@@ -1,0 +1,114 @@
+\chapter{Implementation}
+\label{chap:4}
+
+This chapter covers how the design of Chapter~\ref{chap:3} was built: the technology stack, the main modules and their screens, security, testing, deployment, and the AI-assisted way the software was developed.
+
+\section{Technology Stack}
+Table~\ref{tab:stack} lists the technologies. They were chosen so that one language, TypeScript, covers both the front end and the server, the database and file storage come as one managed PostgreSQL service, and the AI provider can be swapped.
+
+\begin{table}[ht!]
+    \centering
+    \caption{Technology stack}
+    \begin{tabular}{p{3.6cm}p{4.2cm}p{5.2cm}}
+      \hline
+      \textbf{Layer} & \textbf{Technology} & \textbf{Purpose} \\ \hline
+      Front end & Next.js 15 (App Router), React 19, Tailwind CSS 4 & Mobile-first user interface \\ \hline
+      Server & Next.js API routes (TypeScript) & Validation, business logic, AI calls \\ \hline
+      Database & Supabase (PostgreSQL 15, pg\_cron) & Data, triggers, scheduled jobs \\ \hline
+      File storage & Supabase Storage & Specification and product photos \\ \hline
+      AI integration & Vercel AI SDK v7 & Structured output and tool calling \\ \hline
+      AI models & Google Gemini (3.5 Flash with fallbacks); OpenAI (\texttt{gpt-4.1-mini}) for voice replies only & Extraction, assistant, market price, voice-conversation text \\ \hline
+      Speech & Deepgram Nova-3 (streaming recognition); browser \texttt{SpeechSynthesis}; Deepgram Voice Agent with Flux and Aura-2 & Real-time voice conversation (two modes) \\ \hline
+      Authentication & Supabase Auth with \texttt{@supabase/ssr} (cookie sessions) & Single-administrator login \\ \hline
+      Validation & Zod & Typed schemas for AI output and APIs \\ \hline
+      Testing & Vitest, TypeScript compiler & Unit tests and type checking \\ \hline
+      Hosting & Vercel; local Supabase in Docker for development & Deployment \\ \hline
+      Phone testing & Cloudflare Tunnel & HTTPS access from a phone \\ \hline
+    \end{tabular}
+    \label{tab:stack}
+\end{table}
+
+\section{Modules and User Interface}
+The app has five sections on a bottom navigation bar: Intake, Stock, Sales, Dashboard and Assistant. The screens were redesigned after studying comparable mobile apps (scanner, list and dashboard patterns) and after taking one unit through its whole life cycle in the app.
+
+\subsection{Intake}
+The Intake screen (Figure~\ref{fig:ui1}a) has two prominent buttons side by side. \textit{Used MacBook} opens the camera flow of Figure~\ref{fig:intake}, and \textit{New (sealed)} opens the catalogue picker (Figure~\ref{fig:ui1}b). Units not yet published are listed underneath, each with a progress bar and its next step. Photos go straight to the server. They are kept on the phone only while it is offline, and a failed upload is shown to the user and retried up to three times.
+
+\begin{figure}[ht]
+    \centering
+    \subfigure[Intake]{\includegraphics[width=0.31\textwidth]{figures/app-intake.png}}
+    \hfill
+    \subfigure[Sealed catalogue]{\includegraphics[width=0.31\textwidth]{figures/app-intake-sealed.png}}
+    \hfill
+    \subfigure[Stock, pre-owned filter]{\includegraphics[width=0.31\textwidth]{figures/app-inventory.png}}
+    \caption{Intake, sealed-MacBook catalogue and stock screens}
+    \label{fig:ui1}
+\end{figure}
+
+\subsection{Specification Extraction}
+The extraction route loads the newest About and battery photographs, calls the VLM with the typed schema and records each attempt in \texttt{extraction\_runs}. If the configured model is unavailable or overloaded, the next model in the fallback list is tried. The validator applies the rules of Algorithm~\ref{alg:extract}: chip names are normalised, storage is rounded to the advertised size, the serial number is checked for format, uniqueness and confusion with the battery serial number, and low-confidence fields are highlighted for review instead of being saved silently.
+
+\subsection{Stock, Listings and Sales}
+The Stock screen (Figure~\ref{fig:ui1}c) shows only units that can still be sold, meaning those for sale or on hold. It can be searched by serial number, internal code or model and filtered by status and by condition. Each row is labelled \textit{New} (sealed) or \textit{Pre-owned}, with the grade. The list is loaded twenty units to a page by the server, and the page and filters are kept in the address, so going back from a unit's page returns to the same place. A unit can be marked sold or given a new status straight from the table. Listing titles follow Apple's naming, so a 13.6-inch MacBook Air is listed as ``13-inch''. A sale records the channel, payment method and price; a return puts the unit back in stock or archives it.
+
+\subsection{Suggested Price and Price Warning}
+The price model of Section~\ref{sec:price} runs inside the application as a TypeScript function. It reads the trained model's means, scales, coefficients and warning threshold from the JSON file written by the training script, so a price is computed on the device with no network call and no per-use cost. A second function maps a unit's stored fields to the model's input (for example, it reads the release year from the free-text release label and the box from the accessories list) and returns nothing for sealed, Intel or incompletely specified units. The model is used in three places. The price step of used-MacBook intake shows a suggested price and range, with a button that fills it in. The sold-price fields on the unit page and in the Stock screen's quick-sell sheet show a warning while the price is typed if it is far below or above similar machines. The Dashboard lists the units for sale or on hold whose current price would trigger that warning (\textit{Prices to check}).
+
+\subsection{New MacBooks and Market Price}
+The sealed-MacBook form leads the user through model, chip, memory, storage and colour, then three prices: the market price (looked up on demand and cached, or typed), the selling price and the wholesale cost. The form shows the profit per unit and whether the selling price is above or below the market price.
+
+\subsection{Dashboard}
+The Dashboard (Figure~\ref{fig:ui2}a) shows revenue, profit, units sold and stock value for a chosen period, revenue by month, the stock pipeline (in intake, for sale, on hold) and sales by channel. It also lists slow-moving units and the units whose price the price model flags, and exports to CSV and Excel.
+
+\begin{figure}[ht]
+    \centering
+    \subfigure[Dashboard]{\includegraphics[width=0.31\textwidth]{figures/app-reports.png}}
+    \hspace{0.05\textwidth}
+    \subfigure[Assistant, buyer match by voice]{\includegraphics[width=0.31\textwidth]{figures/app-assistant-match.png}}
+    \caption{Dashboard and assistant screens}
+    \label{fig:ui2}
+\end{figure}
+
+\subsection{Assistant}
+The Assistant (Figure~\ref{fig:ui2}b) is a chat built with the AI SDK's streaming chat interface. The model can call ten tools (Appendix~\ref{app:tools}); write tools return confirmation cards with \textit{Confirm} and \textit{Undo}. Used MacBooks cannot be added through chat, because they require photographs; the assistant instead offers a button that opens the camera flow. The conversation is stored in the browser's local storage (last 80 messages) and can be cleared. Search and buyer-recommendation results also appear under the reply as a list of units. A search shows its six newest matches with the total and price range, and a link to Stock when there are more; a recommendation shows its five best units with their match percentages. Each row opens the unit's page, so a spoken answer that names one or two machines can leave the rest on screen (Figure~\ref{fig:ui2}b).
+
+\subsection{Voice Conversation}
+A microphone button in the Assistant starts the hands-free voice conversation of Section~\ref{sec:voice}; it ends when tapped again or after 60 seconds without speech. The browser connects directly to Deepgram over a WebSocket using a 30-second token from \texttt{/api/voice/token}, so the long-lived Deepgram key is never exposed to the client. Each finished utterance is posted to \texttt{/api/assistant/chat} with a \texttt{voice} flag, which selects the OpenAI model and adds the spoken-reply rules to the system prompt. The reply is spoken piece by piece as it streams in. The OpenAI speech endpoint (\texttt{/api/voice/speak}) remains in the code, but the client never calls it: every reply is spoken with the browser's own voice, and the only paid call per voice turn is the text reply.
+
+A switch in the Assistant's header selects the hosted Voice Agent of Section~\ref{sec:voice-agent} instead; the choice is remembered on the device. The route \texttt{/api/voice/agent} returns a token and the complete session settings, with the tool descriptions generated from the same Zod schemas that typed chat uses, so the two cannot drift apart. The browser plays the agent's audio with the Web Audio API, sends a keep-alive message every five seconds, and forwards each tool request to \texttt{/api/voice/agent/tool}. A status line under the chat shows whether the agent is listening, thinking or speaking, and the latency the service reports for the last turn. Figure~\ref{fig:voice-agent} shows the owner adding a sealed MacBook this way. The first request leaves out which M4 Pro is meant, so the tool asks, and the confirmation card appears once the owner answers. For the screenshot the speech side was replayed by a scripted stand-in for Deepgram's service, while both tool calls ran through the application on the local database.
+
+\begin{figure}[ht!]
+    \centering
+    \includegraphics[width=0.36\textwidth]{figures/app-assistant-agent.png}
+    \caption{Adding a sealed MacBook through the Voice Agent}
+    \label{fig:voice-agent}
+\end{figure}
+
+
+\subsection{Buyer Match}
+The Buyer Match screen (Figure~\ref{fig:recommend}), opened from Stock, implements the TOPSIS recommender of Section~\ref{sec:topsis}. The seller chooses the buyer's use case, budget, model family, minimum memory and condition (any, new or pre-owned); the ranking updates immediately. Each result shows its closeness as a match percentage, its strengths and weaknesses, and, on request, a breakdown of every weighted criterion with its value, its position relative to the other units, and the two distances $S_i^{+}$ and $S_i^{-}$. Identical machines (for example several sealed units of one configuration) receive the same score and are shown once with a count. The algorithm is a pure TypeScript module with no database or network dependency, exposed through the route \texttt{POST /api/recommend} and through the assistant tool \texttt{recommend\_for\_buyer}, so a question such as ``Student, budget 1.2 lakh: what should I offer?'' is answered from the same ranking.
+
+\begin{figure}[ht!]
+    \centering
+    \includegraphics[width=0.36\textwidth]{figures/app-recommend.png}
+    \caption{Buyer Match for a developer: pre-owned, up to BDT~1.5 lakh}
+    \label{fig:recommend}
+\end{figure}
+
+\section{Security and Privacy}
+\label{sec:security}
+\textbf{Login.} The system is used by the shop's owner alone, so it has one administrator account and no sign-up page; staff roles can be added later. The owner signs in with an email address and password through Supabase Auth, and the session is kept in a cookie. A Next.js middleware runs before every page and API route and verifies the session with the authentication server; without a valid session, pages redirect to the login screen and API routes return HTTP 401. Self-registration is switched off, and the administrator account is created with a command-line script that reads the password without displaying it and refuses to create a second account. The login screen only redirects to addresses within the application after sign-in, so it cannot be used to send the owner to another site. The offline cache of the service worker skips the login page and redirects, so a cached copy cannot show a page that requires a login.
+
+Secrets (database service key, AI keys) are kept in server-side environment variables and excluded from version control; the browser only calls the application's own API routes. Template environment files, which are meant to be shared or committed, must contain no real values. A key pasted into one by mistake is easy to overlook: this happened twice during development, and both times the file was caught before it was committed and the key was removed. AI usage is bounded by a configurable monthly spending cap and by on-demand (button-triggered) price lookups. All changes, including those made through the assistant, are written to the audit log with their source.
+
+\textbf{Limitation.} The login protects every route, but the database itself does not yet enforce access rules: row-level security is not enabled, and the server routes use the service key. This is safe while the browser has no direct database access, but staff roles with row-level security policies are needed before more than one person uses the system (Chapter~\ref{chap:6}). The audit log also still records a fixed operator name rather than the signed-in account.
+
+\section{Testing}
+Automated tests cover the deterministic logic on which the AI components depend: the specification validator (8 tests), currency parsing of informal amounts such as ``92k'' and ``1.2 lakh'' (5), listing-title generation (3), catalogue matching (2), assistant date ranges (3), market-price answer parsing (4), storage-URL handling (2), the TOPSIS buyer recommender (14, Section~\ref{sec:topsis-verify}), the New and Pre-owned labels and filter (5), the voice interface's text processing (7), the voice agent's interruption check and card check (8), its greeting (1), the conversion of spoken codes and spaced-out serial numbers to their stored form (3) and the price model (21). The voice tests check that a streamed reply is split into sentences and clauses without breaking inside a number, and that markdown is removed before a reply is spoken. The interruption tests feed the check made-up microphone levels: a single loud sound lets the reply resume, sustained speech stops it, and a steadily noisy room counts as background. The price tests check that the TypeScript port reproduces the Python model's predictions, the warning rule and its grade-C exception, and the mapping from a unit's fields, including the cases that must return no suggestion. Functional testing was performed manually on a phone-sized viewport (375 $\times$ 812) and on a physical phone, following complete user journeys from photograph to sale. The assistant was also tested with a scripted set of 50 commands (Section~\ref{sec:assistant-results}). The login was tested through its routes and in the browser: protected pages and API routes without a session, wrong and correct passwords, redirection after sign-in, sign-out, and the refusal of a second administrator account.
+
+\section{Deployment}
+For development, Supabase runs locally in Docker and the database schema is created from the five migrations. The application can be reached from a phone on the local network or, with HTTPS (required for camera access), through a Cloudflare tunnel. A hosted instance runs on Vercel. Moving to a hosted Supabase project requires enabling \texttt{pg\_cron}, applying the migrations and setting three environment variables (project URL, public key and service key). Sign-up must also be switched off in the hosted project's authentication settings, and its site address set to the Vercel domain, before the administrator account is created.
+
+\section{AI-Assisted Development Process}
+\label{sec:ai-dev}
+The software was built in short iterations with an AI coding assistant. Each one began with a plain-language prompt naming a goal or a bug. The assistant then read the code and logs, made the change, ran the type checks and tests, tried the interface in a browser and reported back. Three habits worked well: saying plainly what came first (for example, leaving authentication until the core flow worked, then adding it as a single administrator login), asking for evidence from the logs in place of guesses, and asking the assistant to ``test as a user'' by going through whole journeys.

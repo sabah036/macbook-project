@@ -3,12 +3,16 @@ import { z } from 'zod';
 import { MAC_MODELS } from '@/lib/catalogue/mac-models';
 import { NEW_MACBOOKS } from '@/lib/catalogue/new-macbooks';
 import { validateSealed } from '@/lib/units/create-sealed';
+import { conditionKind, conditionLabel } from '@/lib/units/condition';
 import { formatStorageLabel } from '@/lib/listings/template-builder';
 import { calculateDaysInStock, formatBDT } from '@/lib/format/currency';
 import { buildListingTitle } from '@/lib/listings/template-builder';
 import { getSupabaseServerClient } from '@/lib/supabase/server';
 import type { ConditionGrade, UnitStatus } from '@/types/inventory';
 import { matchCatalogueModel, normalizeChipName } from '@/lib/validation/spec-validator';
+import { USE_CASES, recommendForBuyer, type UseCase } from '@/lib/recommend/buyer';
+import { loadSellableStock } from '@/lib/recommend/load-stock';
+import { normalizeIdentifier } from '@/lib/ai/identifier';
 
 /** Owner rule: a used MacBook's draft exists only after its first photo. */
 const USED_NEEDS_PHOTO = true;
@@ -64,7 +68,7 @@ export function createAssistantTools() {
    * off the machine), then a fuzzy match on model text.
    */
   async function findUnits(rawQuery: string, excludeStatuses: string[] = []) {
-    const query = safe(rawQuery);
+    const query = safe(normalizeIdentifier(rawQuery));
     if (!query) return { matches: [] as UnitRow[] };
     const base = () => {
       let q = supabase.from('units').select(UNIT_FIELDS).limit(6);
@@ -88,6 +92,7 @@ export function createAssistantTools() {
     serial_number: u.serial_number,
     title: buildListingTitle(u),
     status: STATUS_LABEL[u.status] ?? u.status,
+    condition: conditionLabel(u.condition_grade).label,
     price: formatBDT(u.selling_price),
   });
 
@@ -113,7 +118,7 @@ export function createAssistantTools() {
         identifier: z.string().describe('Serial number (e.g. C02XYZ123ABC) or MB-YYMM-NNN code'),
       }),
       execute: async ({ identifier }) => {
-        const id = safe(identifier);
+        const id = safe(normalizeIdentifier(identifier));
         const { data, error } = await supabase
           .from('units')
           .select(`${UNIT_FIELDS}, sales(sold_price, sold_at, channel, payment_method, customer_name)`)
@@ -172,41 +177,105 @@ export function createAssistantTools() {
           .enum(['draft', 'ready', 'published', 'reserved', 'sold', 'returned', 'archived'])
           .optional(),
         max_price: z.number().optional(),
+        condition: z
+          .enum(['new', 'used'])
+          .optional()
+          .describe('new = brand-new sealed only; used = pre-owned (used) only'),
       }),
       execute: async (params) => {
-        let q = supabase
-          .from('units')
-          .select(UNIT_FIELDS)
-          .order('created_at', { ascending: false })
-          .limit(15);
-        if (params.status) q = q.eq('status', params.status);
-        else q = q.neq('status', 'archived');
-        if (params.chip) q = q.ilike('chip', `%${safe(params.chip)}%`);
-        if (params.ram_gb) q = q.eq('ram_gb', params.ram_gb);
-        if (params.storage_gb) q = q.eq('storage_gb', params.storage_gb);
-        if (params.max_price) q = q.lte('selling_price', params.max_price);
-        if (params.query) {
-          const s = safe(params.query);
-          q = q.or(
-            `serial_number.ilike.%${s}%,internal_code.ilike.%${s}%,model_family.ilike.%${s}%,chip.ilike.%${s}%`,
-          );
-        }
-        const { data, error } = await q;
-        if (error) return { error: error.message };
+        // The same filters on two queries: one page of units to show, and the price of every match,
+        // so the reply gives the true total and price range rather than those of the page shown.
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const filter = (q: any) => {
+          q = params.status ? q.eq('status', params.status) : q.neq('status', 'archived');
+          if (params.chip) q = q.ilike('chip', `%${safe(params.chip)}%`);
+          if (params.ram_gb) q = q.eq('ram_gb', params.ram_gb);
+          if (params.storage_gb) q = q.eq('storage_gb', params.storage_gb);
+          if (params.max_price) q = q.lte('selling_price', params.max_price);
+          if (params.condition === 'new') q = q.eq('condition_grade', 'sealed');
+          if (params.condition === 'used') q = q.or('condition_grade.is.null,condition_grade.neq.sealed');
+          if (params.query) {
+            const s = safe(params.query);
+            q = q.or(
+              `serial_number.ilike.%${s}%,internal_code.ilike.%${s}%,model_family.ilike.%${s}%,chip.ilike.%${s}%`,
+            );
+          }
+          return q;
+        };
+        const [page, all] = await Promise.all([
+          filter(supabase.from('units').select(UNIT_FIELDS).order('created_at', { ascending: false }).limit(15)),
+          filter(supabase.from('units').select('selling_price').limit(5000)),
+        ]);
+        if (page.error) return { error: page.error.message };
+        const units = (page.data ?? []) as UnitRow[];
+        const matches = (all.data ?? []) as { selling_price: number | null }[];
+        const prices = matches.map((u) => u.selling_price).filter((p): p is number => !!p && p > 0);
+        const total = Math.max(matches.length, units.length);
         return {
-          count: data?.length ?? 0,
-          units: ((data ?? []) as UnitRow[]).map(candidate),
+          total,
+          shown: units.length,
+          price_range: prices.length ? { min: formatBDT(Math.min(...prices)), max: formatBDT(Math.max(...prices)) } : null,
+          ...(total > units.length
+            ? { note: `Only the ${units.length} newest of ${total} matches are listed. Give the total and the price range, not the count or range of the listed units.` }
+            : {}),
+          units: units.map(candidate),
         };
       },
     }),
 
+    recommend_for_buyer: tool({
+      description:
+        'Rank the MacBooks that are for sale for a buyer, using TOPSIS (multi-criteria ranking). Use when the owner asks what to offer or recommend to a customer, e.g. "student with 1.2 lakh budget", "developer needs 16GB". Read-only.',
+      inputSchema: z.object({
+        use_case: z
+          .enum(Object.keys(USE_CASES) as [UseCase, ...UseCase[]])
+          .describe('everyday = student/office, developer = coding, creative = photo/video, value = cheapest good option'),
+        budget: z.number().optional().describe('Maximum price in BDT'),
+        family: z.enum(['MacBook Air', 'MacBook Pro']).optional(),
+        min_ram_gb: z.number().optional(),
+        min_storage_gb: z.number().optional(),
+        condition: z
+          .enum(['any', 'new', 'used'])
+          .optional()
+          .describe('new = only brand-new sealed MacBooks; used = only pre-owned; any (default) = both'),
+      }),
+      execute: async (p) => {
+        const { units, error } = await loadSellableStock(supabase);
+        if (error) return { error };
+        const r = recommendForBuyer(units, {
+          useCase: p.use_case,
+          budget: p.budget,
+          family: p.family,
+          minRam: p.min_ram_gb,
+          minStorage: p.min_storage_gb,
+          condition: p.condition,
+        });
+        if (!r.ranked.length) return { status: 'none_match', for_sale: units.length, considered: 0 };
+        return {
+          use_case: USE_CASES[p.use_case].label,
+          considered: r.considered,
+          // Top 5: the reply names the best one or two; the card on screen lists all five
+          top: r.ranked.slice(0, 5).map((x) => ({
+            id: x.unit.id,
+            rank: x.rank,
+            match: `${Math.round(x.score * 100)}%`,
+            internal_code: x.unit.internal_code,
+            title: buildListingTitle(x.unit),
+            condition: conditionLabel(x.unit.condition_grade).label,
+            price: formatBDT(x.unit.discount_price ?? x.unit.selling_price),
+            strengths: x.strengths,
+            weaknesses: x.weaknesses,
+          })),
+        };
+      },
+    }),
     inventory_summary: tool({
-      description: 'Stock counts and value: how many are for sale, on hold, in intake, sold',
+      description: 'Stock counts and value: how many are for sale, on hold, in intake, sold; also how many of those for sale are new (sealed) and pre-owned',
       inputSchema: z.object({}),
       execute: async () => {
         const { data, error } = await supabase
           .from('units')
-          .select('status, selling_price, unit_financials(cost_price)')
+          .select('status, selling_price, condition_grade, unit_financials(cost_price)')
           .neq('status', 'archived');
         if (error) return { error: error.message };
 
@@ -218,7 +287,10 @@ export function createAssistantTools() {
           byStatus[label].raw += Number(row.selling_price || 0);
         }
         for (const v of Object.values(byStatus)) v.selling_value = formatBDT(v.raw);
-        return { byStatus };
+        // For sale (published or on hold), split into new and pre-owned
+        const forSale = (data ?? []).filter((row) => row.status === 'published' || row.status === 'reserved');
+        const newCount = forSale.filter((row) => conditionKind(row.condition_grade as string | null) === 'new').length;
+        return { byStatus, for_sale_by_condition: { new: newCount, pre_owned: forSale.length - newCount } };
       },
     }),
 
@@ -477,9 +549,9 @@ export function createAssistantTools() {
         'Prepare a confirmation card to list BRAND-NEW SEALED MacBooks (M3 or newer) straight to For sale, using Apple\'s product photo; no inspection or photos needed. Use this when the owner says new / sealed / boxed / intact. Needs model, chip, memory, storage, colour and selling price. Several identical units can be added at once (quantity or a list of serials).',
       inputSchema: z.object({
         model_family: z.enum(['MacBook Air', 'MacBook Pro']),
-        chip: z.string().describe('e.g. M3, M4, M4 Pro, M5 Max, M6'),
+        chip: z.string().describe('Chip name only, e.g. M3, M4, M4 Pro, M5 Max, M6. Put core counts in cpu_cores / gpu_cores, not here.'),
         display_in: z.number().optional().describe('13, 14, 15 or 16'),
-        cpu_cores: z.number().int().optional(),
+        cpu_cores: z.number().int().optional().describe('CPU cores, e.g. 12 when the owner says "twelve core"'),
         gpu_cores: z.number().int().optional(),
         proled_xdr: z.boolean().optional().describe('true only if the owner says PROLED / OLED / XDR model'),
         ram_gb: z.number().int().positive(),
@@ -490,7 +562,15 @@ export function createAssistantTools() {
         quantity: z.number().int().min(1).max(20).optional(),
         serials: z.array(z.string()).optional(),
       }),
-      execute: async (p) => {
+      execute: async (input0) => {
+        // Spoken answers often end up inside the chip name ("M4 Pro 12-core", "M4 Pro 12 core 16 GPU"):
+        // move the core counts to their own fields so the catalogue lookup still matches.
+        const p = { ...input0 };
+        const cpuInChip = p.chip.match(/(\d{1,2})\s*-?\s*core(?:\s*cpu)?(?!\s*gpu)/i);
+        const gpuInChip = p.chip.match(/(\d{1,2})\s*-?\s*(?:core\s*)?gpu/i);
+        if (cpuInChip && !p.cpu_cores) p.cpu_cores = Number(cpuInChip[1]);
+        if (gpuInChip && !p.gpu_cores) p.gpu_cores = Number(gpuInChip[1]);
+        p.chip = p.chip.replace(/[,/]?\s*\d{1,2}\s*-?\s*(core|gpu|cpu)(\s*(cpu|gpu))?/gi, '').trim();
         const chip = (normalizeChipName(p.chip) ?? p.chip).toLowerCase();
         const size = p.display_in ? Math.floor(p.display_in) : null;
         const products = NEW_MACBOOKS.filter(
@@ -528,8 +608,8 @@ export function createAssistantTools() {
         if (fitting.length > 1) {
           return {
             status: 'ask_owner',
-            message: `Which ${variants[0].chip}?`,
-            options: fitting.map((v) => `${v.cpu}-core CPU / ${v.gpu}-core GPU`),
+            message: `Which ${variants[0].chip}? Ask the owner, then call again with cpu_cores set (chip stays "${variants[0].chip}").`,
+            options: fitting.map((v) => ({ label: `${v.cpu}-core CPU / ${v.gpu}-core GPU`, cpu_cores: v.cpu, gpu_cores: v.gpu })),
           };
         }
         const variant = fitting[0] ?? variants[0];

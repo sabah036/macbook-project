@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { calculateDaysInStock } from '@/lib/format/currency';
 import { buildListingTitle } from '@/lib/listings/template-builder';
+import { checkedPriceFor } from '@/lib/pricing/used-price';
 import { getSupabaseServerClient } from '@/lib/supabase/server';
 
 const CHANNEL_LABEL: Record<string, string> = {
@@ -39,7 +40,7 @@ export async function GET(req: Request) {
     supabase
       .from('units')
       .select(
-        'id, internal_code, model_family, display_in, chip, ram_gb, storage_gb, release_label, status, selling_price, received_at, unit_financials(cost_price)',
+        'id, internal_code, model_family, display_in, chip, ram_gb, storage_gb, release_label, condition_grade, cycle_count, max_capacity_pct, accessories, notes, status, selling_price, discount_price, received_at, unit_financials(cost_price)',
       )
       .neq('status', 'archived'),
     (() => {
@@ -76,6 +77,14 @@ export async function GET(req: Request) {
     selling_price: number | null;
     status: string;
   }[] = [];
+  const pricesToCheck: {
+    id: string;
+    internal_code: string;
+    title: string;
+    selling_price: number | null;
+    suggested_price: number;
+    warning: 'too_cheap' | 'too_expensive';
+  }[] = [];
 
   for (const u of unitsRes.data ?? []) {
     if (u.status === 'draft' || u.status === 'ready') stages.intake++;
@@ -97,6 +106,18 @@ export async function GET(req: Request) {
         days: d,
         selling_price: u.selling_price,
         status: u.status,
+      });
+    }
+
+    const priceCheck = checkedPriceFor(u, u.discount_price || u.selling_price);
+    if (priceCheck?.warning) {
+      pricesToCheck.push({
+        id: u.id,
+        internal_code: u.internal_code,
+        title: buildListingTitle(u),
+        selling_price: u.discount_price || u.selling_price,
+        suggested_price: priceCheck.price,
+        warning: priceCheck.warning,
       });
     }
   }
@@ -186,5 +207,6 @@ export async function GET(req: Request) {
       bySupplier: Object.values(bySupplier).sort((a, b) => b.revenue - a.revenue),
     },
     slowMovers: slowMovers.sort((a, b) => b.days - a.days),
+    pricesToCheck,
   });
 }

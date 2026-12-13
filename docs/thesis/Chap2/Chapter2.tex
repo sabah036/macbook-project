@@ -1,0 +1,58 @@
+\chapter{Literature Review}
+\label{chap:2}
+
+This chapter covers the ideas and earlier work the system draws on: inventory for serialised goods, reading documents from images, language-model agents that call tools, price prediction, demand forecasting, multi-criteria ranking and voice interfaces.
+
+\section{Inventory Management for Serialised Goods}
+Classical inventory models count stock-keeping units (SKUs) and decide when to reorder and how much. Retail forecasting research has found that demand for a single item in a single store is noisy and often intermittent \cite{fildes2022retail}. Used electronics add a further problem: every unit is different, its value depends on its condition, and once sold it is gone for good. The data model therefore needs one record per physical unit, carrying that unit's attributes and history, in place of a quantity per product. It also needs an audit trail of who changed which record and why, which matters more once software agents are allowed to make changes.
+
+\section{From OCR to Vision-Language Models}
+
+\subsection{Optical Character Recognition}
+Traditional optical character recognition (OCR) engines such as Tesseract \cite{smith2007tesseract} turn an image into raw text. Getting structured fields out of that text, such as the value next to ``Serial Number'', takes layout analysis and hand-written rules, and those rules break when the screen layout, the language or the photo quality changes.
+
+\subsection{OCR-free and Multimodal Models}
+OCR-free document models go straight from an image to structured output \cite{kim2022donut}. Large multimodal or vision-language models (VLMs) such as LLaVA \cite{liu2023llava} and Gemini \cite{gemini2023} go further: given an image and an instruction, they can return the requested fields in a fixed schema. That suits this project. One request can read both photographs (the ``About This Mac'' screen and the battery screen), tell the device serial number apart from the battery's, and give a confidence value for each field. The catch is that a VLM can hallucinate, so its output has to be checked against what is known to be possible.
+
+\section{Tool-Using Language-Model Agents}
+
+\subsection{Reasoning and Acting}
+Language models can be given the ability to call external tools. ReAct \cite{yao2023react} alternates reasoning steps with actions such as database or search calls, and Toolformer \cite{schick2023toolformer} showed that a model can learn when an API call would help. Current model APIs offer this as \textit{function calling}: the developer declares tools with typed parameters, the model returns a structured call, and the application runs it. Multi-agent frameworks such as AutoGen \cite{wu2023autogen} and LangGraph \cite{langgraph} put several specialised agents under one orchestrator.
+
+\subsection{Grounding and Safety}
+This project takes two principles from the literature. The first is \textit{grounding}: figures such as stock counts and revenue should come from deterministic tools (database queries), never from text the model generates. Search-grounded generation does something similar for outside facts such as market prices, by attaching sources to the answer. The second is \textit{human-in-the-loop control}. Guidelines for human-AI interaction advise making clear what the system can do, making correction and confirmation easy, and limiting what the system does when it is unsure \cite{amershi2019guidelines}. The OWASP Top~10 for LLM Applications names excessive agency and prompt injection among the main risks of systems built on LLMs \cite{owasp2025llm}. Both points argue for narrow tools and a confirmation step before any write.
+
+\section{Price Prediction for Used Products}
+Hedonic pricing theory treats the price of a differentiated product as a function of its characteristics \cite{rosen1974hedonic}. For a used laptop those are its hardware, its age and its condition. The classic hedonic model is a linear regression on the logarithm of price, where each coefficient reads as a percentage effect, so the model explains itself. Tree ensembles such as random forests \cite{breiman2001random} and gradient boosting (XGBoost) \cite{chen2016xgboost} can also pick up non-linear effects and interactions, but they need more data to do so reliably, and their predictions have to be explained afterwards with tools such as SHAP values \cite{lundberg2017shap}. Which kind works better on a small set of real listings has to be tested; Chapter~\ref{chap:5} does that for this market.
+
+\section{Demand Forecasting}
+Exponential smoothing methods forecast future demand as a weighted average of past observations with exponentially decreasing weights \cite{holt2004forecasting,hyndman2021fpp}. When demand is \textit{intermittent}, with many periods of zero sales, simple exponential smoothing is biased, and Croston's method \cite{croston1972forecasting} separately smooths the non-zero demand sizes and the intervals between them. Syntetos and Boylan proposed a bias correction (SBA) \cite{syntetos2005accuracy} and a categorisation of demand patterns into smooth, erratic, intermittent and lumpy \cite{syntetos2005categorization}. Demand for an individual MacBook configuration in a small shop is expected to be intermittent, so these methods would apply once enough sales history exists; this project leaves them to future work (Chapter~\ref{chap:6}).
+
+\section{Multi-Criteria Decision Making}
+Choosing a laptop for a buyer means trading off price, performance, memory, storage, battery health and screen size, which often pull in different directions. TOPSIS \cite{hwang1981topsis} ranks alternatives by how close each one is to an ideal solution and how far from an anti-ideal one. It needs only the attribute values and a weight per criterion, with no training data, which suits a shop with few sales records.
+
+\section{Voice Interfaces}
+Speech-to-text (STT) systems such as Whisper \cite{radford2023whisper} recognise speech in many languages, and their accuracy is usually reported as word error rate (WER). A real-time voice agent chains streaming STT, an LLM that can call functions, and text-to-speech (TTS). The chain can be assembled from separate services, so that each stage is chosen and paid for on its own, or bought as one hosted service such as the Deepgram Voice Agent API \cite{deepgramagent}, which also detects when the user has stopped talking and handles interruptions. Latency is normally measured from the end of the user's speech to the start of the spoken reply. The usability of interactive systems is commonly measured with the System Usability Scale (SUS) \cite{brooke1996sus}.
+
+\section{Summary of Related Work}
+Table~\ref{tab:related} summarises the techniques reviewed and how each is used in this project.
+
+\begin{table}[ht!]
+    \centering
+     \caption{Summary of related techniques and their use in this project}
+     \vspace{2pt}
+    \begin{tabular}{p{3.2cm}p{4.6cm}p{5.2cm}}
+    \hline
+        \textbf{Area} & \textbf{Representative work} & \textbf{Use in this project}  \\ \hline
+        Document understanding & Tesseract \cite{smith2007tesseract}, Donut \cite{kim2022donut}, Gemini \cite{gemini2023} & VLM extracts specifications from two photographs, followed by rule-based validation \\ \hline
+        Tool-using agents & ReAct \cite{yao2023react}, Toolformer \cite{schick2023toolformer}, AutoGen \cite{wu2023autogen} & Assistant with typed database tools; single- vs.\ multi-agent comparison proposed \\ \hline
+        Human-AI interaction & Amershi et al. \cite{amershi2019guidelines}, OWASP LLM \cite{owasp2025llm} & Confirmation cards, undo and audit log for all write actions \\ \hline
+        Price prediction & Hedonic pricing \cite{rosen1974hedonic}, random forest \cite{breiman2001random}, XGBoost \cite{chen2016xgboost} & Log-price ridge regression compared with tree ensembles; price suggestion and warning \\ \hline
+        Forecasting & Exponential smoothing \cite{hyndman2021fpp}, Croston \cite{croston1972forecasting}, SBA \cite{syntetos2005accuracy} & Future work: sell-through forecast, slow-stock discounts and restock advice \\ \hline
+        MCDM & TOPSIS \cite{hwang1981topsis} & Buyer recommendation from stock \\ \hline
+        Voice & Whisper \cite{radford2023whisper}, Deepgram \cite{deepgramagent}, SUS \cite{brooke1996sus} & Two real-time English voice modes (composed and hosted); evaluation protocol \\ \hline
+    \end{tabular}
+    \label{tab:related}
+\end{table}
+
+Each of these techniques has been studied on its own. None of the works reviewed here combines them in a unit-level inventory system for a small reseller, with confirmed write actions and an evaluation on real local data, which is what this project does.

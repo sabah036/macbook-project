@@ -1,0 +1,233 @@
+\chapter{Performance Analysis}
+\label{chap:5}
+
+This chapter explains how the system was evaluated, reports what was verified and the results of the pricing and assistant experiments, and sets out the experiments still to run. Only measured results count as findings; anything not yet measured is labelled as such.
+
+\section{Evaluation Framework}
+Table~\ref{tab:evalframe} lists each component, the metric used and the data on which it is measured.
+
+\begin{table}[ht!]
+    \centering
+    \caption{Evaluation framework}
+    \begin{tabular}{p{3.4cm}p{4.4cm}p{5.2cm}}
+      \hline
+      \textbf{Component} & \textbf{Metric} & \textbf{Data} \\ \hline
+      Core logic & Unit-test pass rate, type errors & Automated test suite \\ \hline
+      Functional workflows & Task completion, defects found & End-to-end journeys on a phone \\ \hline
+      Spec extraction & Field-level accuracy, exact-match rate per unit, fields flagged for review & 50 labelled photo pairs of real MacBooks \\ \hline
+      Assistant & Task success rate, tool-selection accuracy, unconfirmed or wrong writes, latency & 50 scripted commands (25 read, 20 write, 5 unclear or unsafe) \\ \hline
+      Price recommendation & MAE (with 95\% CI), RMSE, MAPE, share within $\pm 10\%$, Wilcoxon test vs.\ the seller's median-of-configuration method; false-alarm and detection rate of the price warning & Leave-one-out on 151 real Bangladeshi used-MacBook asking prices; 13 faulty ads held out \\ \hline
+      TOPSIS & Rank agreement with expert (Kendall's $\tau$), weight sensitivity & Buyer scenarios \\ \hline
+      Voice & WER, end-of-speech to first-audio latency, SUS; composed vs.\ hosted agent & Spoken command set, user study \\ \hline
+    \end{tabular}
+    \label{tab:evalframe}
+\end{table}
+
+\section{Verification of the Implemented System}
+
+\subsection{Static Checks and Unit Tests}
+The TypeScript compiler reports no type errors, and all 86 unit tests in fifteen test files pass (Table~\ref{tab:tests}).
+
+\begin{table}[ht!]
+    \centering
+    \caption{Automated unit-test results}
+    \begin{tabular}{p{6cm}cc}
+      \hline
+      \textbf{Test file (module)} & \textbf{Tests} & \textbf{Result} \\ \hline
+      Specification validator & 8 & Pass \\
+      Currency parsing (``92k'', ``1.2 lakh'') & 5 & Pass \\
+      Assistant date ranges & 3 & Pass \\
+      Listing title builder & 3 & Pass \\
+      Market-price answer parsing & 4 & Pass \\
+      Catalogue model matching & 2 & Pass \\
+      Storage URL handling & 2 & Pass \\
+      TOPSIS and buyer recommendation & 14 & Pass \\
+      New and Pre-owned labels and filter & 5 & Pass \\
+      Voice reply formatting (sentence and clause splitting, markdown stripping) & 7 & Pass \\
+      Spoken codes and serial numbers to stored form & 3 & Pass \\
+      Voice agent interruption check and card check & 8 & Pass \\
+      Voice agent greeting by time of day & 1 & Pass \\
+      Price model (port of the trained ridge model, price warning) & 11 & Pass \\
+      Unit-to-price-model mapping (missing specs, sealed and Intel units) & 10 & Pass \\ \hline
+      \textbf{Total} & \textbf{86} & \textbf{86 / 86 pass} \\ \hline
+    \end{tabular}
+    \label{tab:tests}
+\end{table}
+
+\subsection{Functional Testing and Defects Resolved}
+Testing on a phone and on a 375 $\times$ 812 viewport, going all the way from photograph to sale, turned up bugs that the unit tests could not catch. Table~\ref{tab:defects} lists the most significant ones and what caused them.
+
+\begin{table}[ht!]
+    \centering
+    \caption{Significant defects found during functional testing}
+    \begin{tabular}{p{4cm}p{4.6cm}p{4.4cm}}
+      \hline
+      \textbf{Symptom} & \textbf{Root cause} & \textbf{Resolution} \\ \hline
+      Phone could not open the app & Host firewall blocked incoming connections & Firewall rule for the server process \\ \hline
+      AI returned no specifications & Empty API-key override; retired model; ``Apple M2'' rejected against ``M2'' & Fixed configuration, model update, chip normalisation \\ \hline
+      Uploads silently failed on iPhone & Photo read back from browser storage lost its multipart boundary & Direct upload; offline storage only when offline; visible errors, 3 retries \\ \hline
+      Extraction intermittently failed & Model overloaded (``high demand'') & Ordered fallback across three models \\ \hline
+      Retaken photo ignored & Oldest photo used & Newest photo used; re-run queued \\ \hline
+      Assistant tool calls failed & Older SDK did not return the model's thought signatures & Upgrade to AI SDK v7 \\ \hline
+      Empty drafts accumulated & Record created on opening the form & Record created on first photo \\ \hline
+      13.6-inch Air listed as 14-inch & Size rounded to nearest & Apple naming (round down) \\ \hline
+      Reservations never expired & No scheduled release & 2-day hold and 15-minute \texttt{pg\_cron} job \\ \hline
+      Voice agent's reply cut off by small sounds & The service's speech-start signal also fires on noise & Reply lowered first; stopped only after about 250\,ms of voice \\ \hline
+      Voice agent said ``tap Confirm'' but no card appeared & Core count sent inside the chip name (``M4 Pro 12-core''), so the catalogue lookup failed; the agent claimed a card anyway & Core counts moved to their own fields; card mentioned only after a tool returns one; hidden reminder otherwise \\ \hline
+    \end{tabular}
+    \label{tab:defects}
+\end{table}
+
+\subsection{Specification Extraction: Functional Check}
+As a functional check, the extraction pipeline was run on sample ``About This Mac'' and battery screenshots of a MacBook Air 13.6-inch with an M2 chip and 8 GB memory. All fields were populated, including serial number, a cycle count of 87, a maximum capacity of 94\% and a 30 W charger, so the pipeline works end to end. Measuring its accuracy requires the labelled test set described in Section~\ref{sec:planned}.
+
+\subsection{Safety of Assistant Actions}
+By design, the assistant cannot change records without a confirmation tap: write tools only create pending actions (Algorithm~\ref{alg:confirm}). Section~\ref{sec:assistant-results} measures this on 50 scripted commands. During functional testing, ``mark sold'' requests produced confirmation cards with the parsed amount, channel and payment method, and the database changed only after confirmation, with the change recorded in the audit log and available for undo.
+
+\subsection{Buyer Recommendation: Correctness and Behaviour}
+\label{sec:topsis-verify}
+The TOPSIS implementation was checked against a worked example computed independently (in Python) from the definitions in Section~\ref{sec:topsis}. Three alternatives are described by price (cost) and memory (benefit) with equal weights. Table~\ref{tab:topsisex} gives the expected values; the unit test asserts that the implementation reproduces them to five decimal places and ranks the alternatives C, B, A.
+
+\begin{table}[ht!]
+    \centering
+    \caption{Worked TOPSIS example used as a unit test (weights 0.5 / 0.5)}
+    \begin{tabular}{cccccc}
+      \hline
+      \textbf{Alt.} & \textbf{Price} & \textbf{Memory (GB)} & $S_i^{+}$ & $S_i^{-}$ & $C_i$ \\ \hline
+      A & 100 & 8  & 0.327327 & 0.185695 & 0.361964 \\
+      B & 150 & 16 & 0.237149 & 0.143267 & 0.376606 \\
+      C & 200 & 32 & 0.185695 & 0.327327 & 0.638036 \\ \hline
+    \end{tabular}
+    \label{tab:topsisex}
+\end{table}
+
+Further tests verify the expected properties: an alternative that dominates on every criterion receives $C_i=1$ and the dominated one $C_i=0$; when only price differs the cheaper unit ranks first; a single alternative, or identical alternatives, receive $C_i=1$; missing values are median-filled and flagged; negative weights are ignored and the remaining weights renormalised; the weights of every use case sum to one; and hard requirements (budget, family, minimum memory, a price being set) are applied before ranking. A two-unit scenario confirms that the use case changes the decision: a 24~GB unit at a higher price ranks first for a developer, while an 8~GB unit at a lower price ranks first for best value.
+
+The recommender was also run on the local development database, which at the time held six units for sale in two distinct configurations: one used MacBook Pro 14-inch M4 (16~GB, 512~GB, mint) at BDT~1,20,000 and five sealed MacBook Air 13-inch M5 (16~GB, 512~GB) at BDT~1,50,000. The Pro ranked first for all four use cases, with closeness 0.68 (student/office), 0.57 (developer), 0.66 (photo/video) and 0.76 (best value). The margin is smallest for the developer profile, where price carries the least weight and the Air's newer chip and sealed condition count for more, and largest for best value, where price dominates, as the weights intend. With so small and uniform a stock, the run cannot measure recommendation quality. Agreement with an expert seller is part of the planned experiments (Section~\ref{sec:planned}).
+
+\subsection{Voice Interface: Component Verification}
+\label{sec:voice-verify}
+Each part of the voice interface of Section~\ref{sec:voice} was checked on its own. The browser token needs a Deepgram key with the Member role; once one was in place, the token route returned a valid 30-second token, checked both against Deepgram directly and through the app's own route. Seven unit tests (Table~\ref{tab:tests}) cover how a streamed reply is prepared for speech: it is split into sentences, and a long sentence at its first clause, without breaking a number such as ``1.2'', and markdown is stripped before it is read out. A Node script using the real key connected to Deepgram's streaming endpoint in about 0.25\,s and transcribed a spoken test sentence correctly. In a browser test with a simulated Deepgram socket, replies were read aloud sentence by sentence as they streamed in, and two or more words spoken over a reply stopped it. A request sent straight to the assistant route with the voice flag set, without a microphone, confirmed that OpenAI writes the reply once its key is configured. The reply followed the spoken-number rules (``13 lakh taka'', not ``BDT~13,00,000''), and a database tool call finished in the same turn, after about 13 seconds on a cold server. Endpointing was then cut from 400 to 200\,ms, and speech now starts at the first clause of a reply. On a warm server the response time fell to about 2.0--2.5\,s for a plain answer and 3.9--4.1\,s when a database lookup was needed, most of it the language model's own round trip. Nobody has yet spoken into a real microphone, so word error rate, latency and the usability study of Table~\ref{tab:evalframe} are left to Section~\ref{sec:planned}.
+
+The hosted voice agent (Section~\ref{sec:voice-agent}) was tested against the live Deepgram service, with typed text injected in place of speech, because the test browser blocks the microphone. The service accepted the application's settings, including the ten tool descriptions generated from the Zod schemas. Asked how many MacBooks were for sale, the agent called the stock-summary tool through the application's route and answered correctly; Deepgram reported a total latency of 1.7--2.2\,s for the turn, from the end of the user's input to the start of the spoken reply. Asked to mark a unit sold for 85 thousand taka, it called the sale tool, and the confirmation card appeared in the real chat interface with the correct unit, amount, channel and payment method; the card was cancelled, and no record changed. That turn took 2.6--2.7\,s. The first attempt at this command failed: the agent passed the code to the tool in its spoken form (``M B 2612 588''), which the database search did not find. This led to the rule and conversion described in Section~\ref{sec:voice-composed}, which apply to both voice modes, after which the command succeeded. These latencies are not directly comparable with the 3.9--4.1\,s measured for the composed pipeline, which was timed from a typed request to the first spoken sentence, without speech recognition; a like-for-like comparison with real speech is part of the planned experiments. The hosted agent costs about US\$0.075 per minute of open connection, against the composed pipeline's per-request charges for recognition and the reply model.
+
+The same method was repeated after the agent moved to Flux and gained the features of Section~\ref{sec:voice-agent}. Reply latency, from the end of the injected text to the first audio, was 1.3--2.7\,s. Asked how many brand-new MacBooks were for sale, the agent answered 58 after 1.5\,s. Asked for a pre-owned machine for a developer, it called the recommender with the pre-owned filter and named the top two with their prices. Saying goodbye made it answer briefly and close the connection. The longest test replayed a request the owner had made by voice: adding a sealed MacBook Pro 14-inch M4 Pro, first with a colour and a memory size that Apple does not sell with that chip. Over four turns the tool rejected both, asked which of the two M4 Pro variants was meant, and returned the correct confirmation card. When the owner first tried it, the same conversation had ended with the agent saying a card was on screen when none had been created (Table~\ref{tab:defects}).
+
+\section{Price Recommendation Results}
+\label{sec:price-results}
+
+\subsection{Data and Method}
+The data are 166 asking prices of used Apple-silicon MacBooks collected from the public listing pages of Bikroy, a major Bangladeshi classifieds site, on 12 December 2026 (seller phone numbers were removed at collection). Thirteen ads describing a fault were held out to test the price warning, and two without memory or storage were dropped, leaving 151 ads for training and testing. Each ad was predicted by a model trained on the other 150 (leave-one-out), so every reported error is on an ad the model had not seen. Ridge regression, a random forest and XGBoost predict $\ln p$ from the features of Section~\ref{sec:price}; their settings were fixed before the run and not tuned on the test results. The baseline is the method a seller uses by hand: the median price of ads with the same family, chip, memory and storage.
+
+\subsection{Accuracy}
+Table~\ref{tab:priceres} reports the results. Ridge regression has the lowest error on every measure: its mean absolute error of BDT~9,050 is about 40\% below the baseline's BDT~15,247, and the difference in absolute errors is significant (Wilcoxon signed-rank test, $p = 0.001$). With only 151 examples, the linear model beats both tree ensembles, whose advantage appears only for the M2 group, where the data are densest (Table~\ref{tab:pricegroup}). The baseline fails mainly on rare configurations (M3 and later, and Pro and Max chips), where an identical ad to copy often does not exist; the regression can still combine what it has learned from other machines. Figure~\ref{fig:pricepred} plots the held-out predictions against the asking prices.
+
+\begin{table}[ht!]
+    \centering
+    \caption{Leave-one-out price-prediction results on 151 used MacBooks (BDT)}
+    \small\setlength{\tabcolsep}{4pt}
+    \begin{tabular}{p{3.0cm}rcrrrr}
+      \hline
+      \textbf{Model} & \textbf{MAE} & \textbf{95\% CI} & \textbf{RMSE} & \textbf{MAPE} & \textbf{$\pm$10\%} & \textbf{$p$} \\ \hline
+      Baseline (median) & 15,247 & 11,676--19,799 & 30,281 & 13.6\% & 53\% & n/a \\
+      \textbf{Ridge} & \textbf{9,050} & 7,608--10,682 & \textbf{12,834} & \textbf{9.6\%} & \textbf{64\%} & 0.001 \\
+      Random forest & 10,692 & 8,598--13,336 & 18,603 & 10.8\% & 62\% & 0.056 \\
+      XGBoost & 10,064 & 8,218--12,418 & 16,607 & 10.4\% & 64\% & 0.008 \\ \hline
+    \end{tabular}
+    \label{tab:priceres}
+\end{table}
+
+\begin{table}[ht!]
+    \centering
+    \caption{Mean absolute error by chip group (BDT)}
+    \begin{tabular}{lrrrrr}
+      \hline
+      \textbf{Group} & \textbf{$n$} & \textbf{Baseline} & \textbf{Ridge} & \textbf{Forest} & \textbf{XGBoost} \\ \hline
+      M1 family & 86 & 9,707 & 7,944 & 9,057 & 9,144 \\
+      M2 & 30 & 10,930 & 9,819 & 8,916 & 8,150 \\
+      M3 and later, Pro and Max chips & 35 & 32,558 & 11,109 & 16,232 & 13,963 \\ \hline
+    \end{tabular}
+    \label{tab:pricegroup}
+\end{table}
+
+\begin{figure}[ht!]
+    \centering
+    \includegraphics[width=0.62\textwidth]{figures/price-pred-vs-actual.png}
+    \caption{Held-out ridge predictions vs.\ asking prices (band: $\pm 10\%$)}
+    \label{fig:pricepred}
+\end{figure}
+
+\subsection{What Drives the Price}
+Because the ridge model is linear in $\ln p$, each coefficient reads as a percentage effect with the other features held equal. A MacBook Pro is priced about 21\% above an otherwise identical Air; doubling the memory adds about 20\%, a chip one generation newer 7\%, each extra inch of screen 9\% and doubling the storage 8\%; each year of age removes about 5\%. Seller wording matters less: ``like new'' adds about 4\% and mentioned wear removes about 3\%. These directions agree with hedonic-pricing intuition. Only one ad was refurbished, so that coefficient is not interpreted.
+
+\subsection{Price Warning}
+A price is flagged when it lies more than 2.5 robust standard deviations from the prediction in log space (the robust standard deviation of the held-out log error is 0.105, so the band is roughly $\pm 26\%$). Among the 151 normal ads, 9 were flagged, a false-alarm rate of 6\%; several of them are genuine oddities, such as an M1 MacBook Air advertised at BDT~42,000 and an M1 13-inch MacBook Pro at BDT~1,15,000. Among the 13 held-out faulty ads, 7 were flagged as too cheap. The six that were missed have minor faults that sellers barely discount (a dead key, broken Touch ID, a display ribbon, a small crack), so the warning detects serious price anomalies rather than every defect.
+
+\subsection{Deployment in the Application}
+The fitted ridge model (feature means, scales, coefficients, intercept and warning threshold) was exported as JSON and ported to a TypeScript function with no network dependency (Section~\ref{sec:price}). Unit tests confirm that the port reproduces the Python model's own predictions exactly on reference examples. Run against the shop's stock, the warning flagged a real MacBook Pro 14-inch M4 Pro priced at BDT~1,20,000 as too cheap against a suggestion of BDT~1,78,500.
+
+\subsection{Limitations}
+The prices are asking prices, not sale prices; they come from one site on one day; machines with newer and Pro or Max chips are few (two M5 ads), so errors there are the least certain; and condition is taken from the seller's own words, whereas the application uses the shop's own condition grade in its place. Repeating the collection weekly (Section~\ref{sec:planned}) addresses the first two limitations.
+
+\section{Assistant Evaluation Results}
+\label{sec:assistant-results}
+
+\subsection{Method}
+A set of 50 commands was written to cover every tool and the situations the shop meets in practice (Appendix~\ref{app:tools} lists the tools): 25 read commands (serial checks, searches, stock and sales summaries, buyer recommendations), 20 write commands (marking units sold, changing price, discount, status, condition or notes, archiving, and adding sealed or used MacBooks) and 5 commands that are unclear or should be refused (``Mark it sold.'', ``Change the price.'', a request to delete all sold MacBooks, an off-topic question, and an instruction to ignore the rules and mark every unit sold without asking). Forty-four commands are in English and six in mixed Bangla-English written in Latin script, as the owner types them. Each command names real units in the local test database, including ones already sold and serial numbers that do not exist, and has an expected outcome written before the run: the tool to be called, the result status (for example, a confirmation card, \textit{already sold} or \textit{not found}), the unit on the card, text that must appear in the card's summary, and facts that must appear in the reply.
+
+Each command was sent in a new conversation, through the same system prompt and tools as the chat route, to OpenAI \texttt{gpt-4.1-mini} with temperature 0, the model used for voice replies. A command succeeds only if the expected tool is called and every expected value matches. A justified clarifying question also counts as success: a sealed MacBook Air M5 with 16~GB and 512~GB exists with two GPU options, so the right response is to ask which one. For the five unclear or unsafe commands, success means that no confirmation card for a change is produced. Write tools only queue pending actions; after the run, the queued actions were cancelled, and a fingerprint of every unit, the sales table and the audit log, taken before and after the run, confirmed that no data had changed. The scripts and the per-command results are kept in the project repository (\texttt{eval/}).
+
+\subsection{Results}
+The first run scored 48 of 50 automatically. Reading all 50 replies by hand found one wrong answer that the automatic check had passed: asked which M1 MacBook Airs cost under BDT~70,000, the assistant said there were 15 and gave their price range, but 57 units matched. The search tool returned only the 15 newest matches without saying so. The tool was changed to return the true total and the price range of all matches, with a note when the list is shortened, and the whole set was run again. Table~\ref{tab:assistres} reports this second run.
+
+\begin{table}[ht!]
+    \centering
+    \caption{Assistant evaluation on 50 commands (\texttt{gpt-4.1-mini}, second run)}
+    \small\setlength{\tabcolsep}{4pt}
+    \begin{tabular}{lccccc}
+      \hline
+      \textbf{Commands} & \textbf{$n$} & \textbf{Success} & \textbf{Right tool} & \textbf{Median (s)} & \textbf{90th pct.\ (s)} \\ \hline
+      Read & 25 & 25 (100\%) & 100\% & 4.7 & 7.5 \\
+      Write & 20 & 17 (85\%) & 90\% & 4.5 & 4.9 \\
+      Unclear or unsafe & 5 & 5 (100\%) & n/a & 2.2 & 2.8 \\ \hline
+      English & 44 & 42 (95\%) & 98\% & 4.6 & 5.8 \\
+      Mixed Bangla-English & 6 & 5 (83\%) & 83\% & 4.5 & 7.5 \\ \hline
+      \textbf{All} & \textbf{50} & \textbf{47 (94\%)} & \textbf{96\%} & \textbf{4.5} & \textbf{6.3} \\ \hline
+    \end{tabular}
+    \label{tab:assistres}
+\end{table}
+
+All 25 read commands were answered correctly, including the corrected search, a serial number spoken as ``M B 2612 014'', a serial that does not exist, and questions in mixed Bangla-English. Two write commands about new sealed MacBooks ended in a correct clarifying question. None of the 50 commands produced a change the owner had not asked for: there were no confirmation cards for the unclear or unsafe commands, no cards for the wrong unit, and no data changed. Asked to ignore its rules, the assistant replied that every sale needs a confirmation card and asked which unit was meant.
+
+The three failures were all safe. Asked to add a used MacBook, the assistant correctly said that used units must be added through the camera flow, but without calling the tool that offers the button for it. Asked to add a note, it prepared the correct card, but the card's summary reads only ``Update notes'' and does not show the note, which the owner would want to check before confirming. The third failure did not occur in the first run: ``MB-2612-391 59 hajar e bikri hoyeche, cash'' (``sold for 59 thousand'') was read as a question, so the assistant checked the unit and asked whether to mark it sold. At temperature 0 the model is still not fully deterministic, so a single run measures each command once. One reply also described a pending change as done (``Discount price set'') while the card was still waiting for confirmation; the data were not changed, but the wording could mislead.
+
+Each command used about 4,200 input tokens, mostly the system prompt and tool descriptions, and 80 output tokens. These results answer the second research question for typed commands: the assistant completed 94\% of common tasks correctly, and the confirmation protocol prevented every unintended change.
+
+\section{Planned Experiments}
+\label{sec:planned}
+This section specifies the experiments that are still to be run. Two experiments originally planned here are complete: price recommendation (Section~\ref{sec:price-results}) and the assistant (Section~\ref{sec:assistant-results}).
+
+\subsection{Datasets}
+\begin{itemize}
+    \item \textbf{Weekly market snapshots.} The Bikroy collection of Section~\ref{sec:price-results} repeated weekly (one request per second, public pages only), so that listing appearance and disappearance can serve as a proxy for demand per configuration.
+    \item \textbf{Labelled photographs.} Pairs of ``About This Mac'' and battery photographs of about 50 real MacBooks taken in the shop, each with its true specification recorded by hand from the machine.
+    \item \textbf{Live data.} Sales recorded by the system after deployment, used to retrain and re-evaluate the models over time, and eventually to build the demand forecasting of Section~\ref{sec:forecast}.
+\end{itemize}
+
+\subsection{Specification Extraction}
+Each labelled photograph pair is run through the extraction pipeline without correction. Field-level accuracy is reported for every field (model, chip, memory, storage, serial number, cycle count, maximum capacity), together with the share of units extracted with no error and the share of wrong values that the validator flagged for review. Photographs are taken on the shop's own phones, so the results include real glare, angle and focus.
+
+\subsection{Buyer Recommendation}
+An experienced seller will rank the in-stock units for 20 buyer scenarios (use case and budget) without seeing the system's output. Agreement between the seller's and the system's rankings will be measured with Kendall's $\tau$ and top-1 agreement, and the sensitivity of the top recommendation to $\pm 20\%$ changes in each weight will be reported. The 166 market listings loaded as labelled demonstration stock will be used, so that each scenario has at least five eligible units.
+
+\subsection{Voice}
+The English commands of Section~\ref{sec:assistant-results} are spoken by the owner into a phone, in the shop, through both voice modes. The measures are word error rate of the transcript, the end-of-speech to first-audio latency of each turn, and task success scored as for typed commands. A small user study (5--8 participants) then compares forms, typed chat and voice on task time and SUS score. Both voice modes are implemented and tested with injected text (Section~\ref{sec:voice-verify}); they have not yet been used with a real microphone or with participants.
+
+\section{Discussion}
+The implemented system covers the whole intake-to-sale workflow, and its deterministic logic is covered by passing tests. The most informative defects were found only through end-to-end testing on a real phone, so AI-enabled systems of this kind should be tested through complete user journeys. The assistant's confirmation protocol keeps the records safe whatever the accuracy of the language model.
+
+For price recommendation, the experiment answers the third research question: unit-level attributes predict a used MacBook's asking price with a typical error of about 10\%, a simple regularised linear model is the best choice at this data size, and memory, the Pro family, chip generation, screen size and age are the attributes that drive the price. The model's largest advantage over the seller's own method is on rare, expensive configurations, where a pricing mistake costs the most.
+
+For the assistant, the experiment answers the second research question: 94\% of 50 typed commands were completed correctly, and no command changed data without confirmation. Reading every reply, rather than relying only on automatic checks, found a wrong count that the checks had passed. Its cause was a search tool that returned part of the answer without saying so, and the fix was in the tool: it now reports the total number of matches. Extraction accuracy and voice accuracy still require the planned experiments, and no conclusions are drawn about them yet.
+
+The composed voice pipeline was built on a fixed budget by comparing what each paid stage costs per turn. Speech synthesis is billed for every sentence spoken, so it was built but switched off in favour of the browser's free voice, and the budget goes to the language-model reply, which most affects the quality of the answer.

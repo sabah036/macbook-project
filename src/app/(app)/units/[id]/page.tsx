@@ -7,7 +7,9 @@ import { Check, Copy, Edit3, RotateCcw } from 'lucide-react';
 import { QrLabelSheet } from '@/components/labels/QrLabelSheet';
 import { calculateDaysInStock, calculateMargin, formatBDT } from '@/lib/format/currency';
 import { buildListingDescription, buildListingTitle } from '@/lib/listings/template-builder';
+import { checkedPriceFor } from '@/lib/pricing/used-price';
 import type { UnitRecord } from '@/types/inventory';
+import { ConditionBadge } from '@/components/units/ConditionBadge';
 
 interface AuditRow {
   id: string;
@@ -67,6 +69,7 @@ export default function UnitDetailPage() {
   const title = buildListingTitle(unit);
   const description = buildListingDescription(unit);
   const margin = calculateMargin(unit.selling_price, unit.cost_price, unit.discount_price);
+  const soldPriceCheck = checkedPriceFor(unit, Number(soldPrice) || null);
 
   const handleStatusChange = async (status: string, extra?: Record<string, unknown>) => {
     setError(null);
@@ -156,6 +159,7 @@ export default function UnitDetailPage() {
             <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold capitalize ${STATUS_STYLE[unit.status] ?? 'bg-slate-100 text-slate-700'}`}>
               {STATUS_LABEL[unit.status] ?? unit.status}
             </span>
+            <ConditionBadge grade={unit.condition_grade} />
             <span className="font-mono text-xs text-slate-500">{unit.internal_code}</span>
             {unit.status === 'reserved' && unit.reserved_until && (
               <span className="text-xs text-amber-700">
@@ -235,6 +239,17 @@ export default function UnitDetailPage() {
               className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base font-semibold"
             />
           </label>
+          {soldPriceCheck?.warning && (
+            <div
+              className={`rounded-lg px-2.5 py-1.5 text-xs font-medium ${
+                soldPriceCheck.warning === 'too_cheap' ? 'bg-amber-50 text-amber-800' : 'bg-rose-50 text-rose-800'
+              }`}
+            >
+              {soldPriceCheck.warning === 'too_cheap'
+                ? `This is well below similar machines (around ${formatBDT(soldPriceCheck.price)}). Worth double-checking.`
+                : `This is well above similar machines (around ${formatBDT(soldPriceCheck.price)}).`}
+            </div>
+          )}
           <div className="space-y-1">
             <span className="text-xs font-medium text-slate-600">Where</span>
             <div className="grid grid-cols-3 gap-1.5">

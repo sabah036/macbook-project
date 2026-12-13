@@ -74,6 +74,7 @@ export interface UnitRecord {
   notes: string | null;
   selling_price: number | null;
   discount_price: number | null;
+  market_price: number | null;
   cost_price?: number | null;
   status: UnitStatus;
   pre_reserve_status: UnitStatus | null;

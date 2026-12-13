@@ -1,0 +1,54 @@
+id,price_bdt,model_family,display_in,chip,cores,ram_gb,storage_gb,condition,seller,availability,url,collected_on
+N001,144999,MacBook Air,15.3,M3,8C CPU / 10C GPU,16,512,new,Apple Gadgets,listed in price table,https://www.applegadgetsbd.com/category/macbook,2026-12-12
+N002,125000,MacBook Air,13.6,M4,,16,256,new,Bikroy shop (Dhanmondi),brand-new ad,https://bikroy.com/dhanmondi/computers-and-laptops/new-laptop-apple-macbook-air-2025-m4-16gb-apple-m4-ssd-256gb-7XGLYBIw9UbCJcPqgygVSJXi.html,2026-12-12
+N003,138499,MacBook Air,13.6,M4,10C CPU,16,256,new,Apple Gadgets,online order,https://www.applegadgetsbd.com/product/macbook-air-m4-13-inch,2026-12-12
+N004,140000,MacBook Air,13.6,M4,10C CPU / 10C GPU,16,512,new,Bikroy shop (Dhanmondi),brand-new ad,https://bikroy.com/dhanmondi/computers-and-laptops/new-laptop-apple-macbook-air-2025-m4-16gb-apple-m4-ssd-512gb-ySsYGyyHhAZP4NqonVRN8d94.html,2026-12-12
+N005,157999,MacBook Air,13.6,M4,10C CPU,16,512,new,Apple Gadgets,online order,https://www.applegadgetsbd.com/product/macbook-air-m4-13-inch,2026-12-12
+N006,169999,MacBook Air,13.6,M4,10C CPU,24,512,new,Apple Gadgets,online order,https://www.applegadgetsbd.com/product/macbook-air-m4-13-inch,2026-12-12
+N007,157999,MacBook Air,15.3,M4,10C CPU,16,256,new,Apple Gadgets,pre-order,https://www.applegadgetsbd.com/product/macbook-air-m4-15-inch,2026-12-12
+N008,170999,MacBook Air,15.3,M4,10C CPU,16,512,new,Apple Gadgets,pre-order,https://www.applegadgetsbd.com/product/macbook-air-m4-15-inch,2026-12-12
+N009,209999,MacBook Air,15.3,M4,10C CPU,24,512,new,Apple Gadgets,pre-order,https://www.applegadgetsbd.com/product/macbook-air-m4-15-inch,2026-12-12
+N010,247999,MacBook Pro,14.2,M4,10C CPU / 10C GPU,16,1024,new,Apple Gadgets,pre-order,https://www.applegadgetsbd.com/product/macbook-pro-m4-14-inch-16gb1tb-10-core-cpu-10-core-gpu,2026-12-12
+N011,249999,MacBook Pro,14.2,M4 Pro,12C CPU / 16C GPU,24,512,new,Apple Gadgets,pre-order,https://www.applegadgetsbd.com/product/macbook-pro-m4-pro-14-inch-24gb512gb-12-core-cpu-16-core-gpu,2026-12-12
+N012,264999,MacBook Pro,14.2,M4 Pro,14C CPU / 20C GPU,24,1024,new,Apple Gadgets,pre-order,https://www.applegadgetsbd.com/product/macbook-pro-m4-pro-14-inch-24gb1tb-14-core-cpu-20-core-gpu,2026-12-12
+N013,618000,MacBook Pro,16.2,M4 Max,16C CPU / 40C GPU,48,1024,new,Tech Land,in catalogue,https://www.techlandbd.com/search/advance/product/result/macbook,2026-12-12
+N014,153499,MacBook Air,13.6,M5,10C CPU,16,512,new,Apple Gadgets,in stock,https://www.applegadgetsbd.com/product/macbook-air-m5,2026-12-12
+N015,159500,MacBook Air,13.6,M5,10C CPU / 8C GPU,16,512,new,Star Tech,in stock,https://www.startech.com.bd/apple-macbook-air-m5-13-inch,2026-12-12
+N016,159500,MacBook Air,13.6,M5,,16,512,new,Tech Land,in catalogue,https://www.techlandbd.com/search/advance/product/result/macbook,2026-12-12
+N017,160500,MacBook Air,13.6,M5,10C CPU / 8C GPU,16,512,new,Bikroy shop (Narayanganj),brand-new ad,https://bikroy.com/narayanganj-sadar/computers-and-laptops/new-laptop-apple-macbook-air-2026-m5-16gb-apple-m5-ssd-512gb-1w776uTLpps7ncg9F3N5yVpr.html,2026-12-12
+N018,201999,MacBook Air,13.6,M5,10C CPU,16,1024,new,Apple Gadgets,in stock,https://www.applegadgetsbd.com/product/macbook-air-m5,2026-12-12
+N019,207000,MacBook Air,13.6,M5,10C CPU / 10C GPU,16,1024,new,Star Tech,in stock,https://www.startech.com.bd/apple-macbook-air-m5-13-inch-10-core-gpu,2026-12-12
+N020,265000,MacBook Air,13.6,M5,,24,1024,new,Tech Land,in catalogue,https://www.techlandbd.com/search/advance/product/result/macbook,2026-12-12
+N021,192999,MacBook Air,15.3,M5,10C CPU,16,512,new,Apple Gadgets,in stock,https://www.applegadgetsbd.com/product/macbook-air-m5-15-inch,2026-12-12
+N022,207000,MacBook Air,15.3,M5,10C CPU / 10C GPU,16,512,new,Star Tech,in stock,https://www.startech.com.bd/apple-macbook-air-m5-15-inch,2026-12-12
+N023,221999,MacBook Air,15.3,M5,10C CPU,16,1024,new,Apple Gadgets,in stock,https://www.applegadgetsbd.com/product/macbook-air-m5-15-inch,2026-12-12
+N024,243000,MacBook Air,15.3,M5,,16,1024,new,Tech Land,in catalogue,https://www.techlandbd.com/search/advance/product/result/macbook,2026-12-12
+N025,242999,MacBook Pro,14.2,M5,10C CPU / 10C GPU,16,512,new,Apple Gadgets,pre-order,https://www.applegadgetsbd.com/product/macbook-pro-m5-14-inch-16gb512gb-10-core-cpu-10-core-gpu,2026-12-12
+N026,255000,MacBook Pro,14.2,M5,10C CPU / 10C GPU,16,512,new,Tech Land,in catalogue (silver and space black same price),https://www.techlandbd.com/search/advance/product/result/macbook,2026-12-12
+N027,250999,MacBook Pro,14.2,M5,10C CPU / 10C GPU,16,1024,new,Apple Gadgets,in stock,https://www.applegadgetsbd.com/product/macbook-pro-m5-14-inch-161tb-10-core-cpu-10-core-gpu,2026-12-12
+N028,255000,MacBook Pro,14.2,M5,10C CPU / 10C GPU,16,1024,new,Star Tech,in stock,https://www.startech.com.bd/apple-macbook-pro-m5,2026-12-12
+N029,255000,MacBook Pro,14.2,M5,10C CPU / 10C GPU,16,1024,new,Tech Land,silver,https://www.techlandbd.com/search/advance/product/result/macbook,2026-12-12
+N030,267000,MacBook Pro,14.2,M5,10C CPU / 10C GPU,16,1024,new,Tech Land,space black,https://www.techlandbd.com/search/advance/product/result/macbook,2026-12-12
+N031,291999,MacBook Pro,14.2,M5,10C CPU / 10C GPU,24,1024,new,Apple Gadgets,pre-order,https://www.applegadgetsbd.com/product/macbook-pro-m5-14-inch-24gb1tb-10-core-cpu-10-core-gpu,2026-12-12
+N032,305000,MacBook Pro,14.2,M5,10C CPU / 10C GPU,24,1024,new,Tech Land,space black,https://www.techlandbd.com/search/advance/product/result/macbook,2026-12-12
+N033,310000,MacBook Pro,14.2,M5,10C CPU / 10C GPU,24,1024,new,Tech Land,silver,https://www.techlandbd.com/search/advance/product/result/macbook,2026-12-12
+N034,323999,MacBook Pro,14.2,M5 Pro,15C CPU / 16C GPU,24,1024,new,Apple Gadgets,in stock,https://www.applegadgetsbd.com/product/macbook-pro-m5-pro-14-inch-241tb-15-core-cpu-16-core-gpu,2026-12-12
+N035,344990,MacBook Pro,14.2,M5 Pro,,24,1024,new,Tech Land,in catalogue,https://www.techlandbd.com/search/advance/product/result/macbook,2026-12-12
+N036,345000,MacBook Pro,14.2,M5 Pro,15C CPU / 16C GPU,24,1024,new,Star Tech,in stock,https://www.startech.com.bd/apple-macbook-pro-m5-pro,2026-12-12
+N037,354999,MacBook Pro,16.2,M5 Pro,18C CPU / 20C GPU,24,1024,new,Apple Gadgets,pre-order,https://www.applegadgetsbd.com/product/macbook-pro-m5-pro-16-inch-241tb-18-core-cpu-20-core-gpu,2026-12-12
+N038,424000,MacBook Pro,16.2,M5 Pro,,24,1024,new,Tech Land,in catalogue,https://www.techlandbd.com/search/advance/product/result/macbook,2026-12-12
+N039,425000,MacBook Pro,16.2,M5 Pro,18C CPU / 20C GPU,24,1024,new,Star Tech,in stock,https://www.startech.com.bd/apple-macbook-pro-m5-pro-16-inch,2026-12-12
+N040,409999,MacBook Pro,16.2,M5 Pro,18C CPU / 20C GPU,48,1024,new,Bikroy shop (Elephant Road),"brand-new ad, single unit",https://bikroy.com/elephant-road/computers-and-laptops/new-laptop-apple-macbook-pro-2026-m5-pro-48gb-apple-m5-pro-ssd-1t-ndmQdJ08ynUCWmA8GwAXsEJN.html,2026-12-12
+N041,595000,MacBook Pro,16.3,M5 Pro,18C CPU / 20C GPU,48,1024,new,Star Tech,PROLED XDR touch display,https://www.startech.com.bd/macbook-pro-m5-pro-16-inch-touch,2026-12-12
+N042,555000,MacBook Pro,16.2,M5 Max,18C CPU / 32C GPU,36,2048,new,Star Tech,in stock,https://www.startech.com.bd/apple-macbook-pro-m5-max-16-inch,2026-12-12
+N043,555000,MacBook Pro,16.2,M5 Max,18C CPU / 32C GPU,36,2048,new,Tech Land,in catalogue,https://www.techlandbd.com/search/advance/product/result/macbook,2026-12-12
+N044,730000,MacBook Pro,16.2,M5 Max,18C CPU / 40C GPU,48,2048,new,Star Tech,in stock,https://www.startech.com.bd/apple-macbook-pro-m5-max-16-inch-40-core-gpu,2026-12-12
+N045,730000,MacBook Pro,16.2,M5 Max,18C CPU / 40C GPU,48,2048,new,Tech Land,in catalogue,https://www.techlandbd.com/search/advance/product/result/macbook,2026-12-12
+N046,640000,MacBook Pro,16.3,M5 Max,18C CPU / 32C GPU,36,2048,new,Star Tech,PROLED XDR touch display,https://www.startech.com.bd/macbook-pro-m5-max-16-inch-touch,2026-12-12
+N047,277999,MacBook Pro,14.2,M6,12C CPU / 12C GPU,,,new,Apple Gadgets,pre-order,https://www.applegadgetsbd.com/product/macbook-pro-m6-14-inch-12-core-cpu-12-core-gpu,2026-12-12
+N048,283000,MacBook Pro,14.2,M6,12C CPU / 12C GPU,16,1024,new,Star Tech,in stock,https://www.startech.com.bd/macbook-pro-m6,2026-12-12
+N049,84999,MacBook Neo,13.0,A18 Pro,6C CPU / 5C GPU,8,256,new,Apple Gadgets,in stock (not M-series),https://www.applegadgetsbd.com/product/macbook-neo,2026-12-12
+N050,95000,MacBook Neo,13.0,A18 Pro,6C CPU / 5C GPU,8,256,new,Star Tech,in stock (not M-series),https://www.startech.com.bd/macbook-neo,2026-12-12
+N051,97000,MacBook Neo,13.0,A18 Pro,6C CPU / 5C GPU,8,256,new,Tech Land,in catalogue (not M-series),https://www.techlandbd.com/search/advance/product/result/macbook,2026-12-12
+N052,110000,MacBook Neo,13.0,A18 Pro,6C CPU / 5C GPU,8,512,new,Star Tech,in stock (not M-series),https://www.startech.com.bd/macbook-neo-512gb,2026-12-12
+N053,112990,MacBook Neo,13.0,A18 Pro,6C CPU / 5C GPU,8,512,new,Tech Land,in catalogue (not M-series),https://www.techlandbd.com/search/advance/product/result/macbook,2026-12-12

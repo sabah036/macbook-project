@@ -231,6 +231,37 @@ How this project was built with an AI coding assistant (Claude Code): the prompt
 > **Prompt:** Provide me with prompts - whole projects step by step - so i can show my teacher this was issues ihave faced and this are the pompts ive used.
 > * he will want to see the prompting
 
+## Phase 7: Review, login, voice agent and evaluation
+
+### Step 20: Review and two fixes
+> **Prompt:** check for the latest changes and rate it out of 10.
+>
+> **Prompt:** Yes, fix both
+
+- **Problem:** a real Deepgram key had been pasted into `.env.example`, and Intel Macs were priced by a model trained only on Apple-silicon ads.
+- **Result:** the template was emptied (the key should be rotated), and Intel units get no price suggestion.
+
+### Step 21: Login
+> **Prompt:** Okay lets implement the login function using supabase auth
+>
+> **Prompt:** There will be 1 admin user for now. We will have only login. Since we donot need multi auth since it's for specific company. Maybe roles later on.
+
+- **Result:** one administrator account, no sign-up; every page and API route checks the session.
+
+### Step 22: Deepgram Voice Agent
+> **Prompt:** https://developers.deepgram.com/docs/build-a-voice-agent-javascript have we implemented this version of voice agent?
+>
+> **Prompt:** Build a prototype
+
+- **Problem found while testing:** the agent passed codes to tools in their spoken form ("M B 2612 588"), so lookups failed.
+- **Result:** a second voice mode ("Voice: Agent"); codes are converted back to the stored form; 1.7–2.7 s per turn with a tool call.
+
+### Step 23: Finishing the thesis
+> **Prompt:** Looks great!  Let's finish up the thesis.
+
+- **Problem found:** reading every reply of the 50-command assistant test showed that a search answered "15" when 57 units matched, because the tool returned only 15 without saying so.
+- **Result:** the tool now returns the total and price range; final score 47/50 (94%), no unconfirmed changes.
+
 ---
 
 ## Main problems and how they were solved

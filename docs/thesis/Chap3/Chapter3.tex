@@ -1,0 +1,263 @@
+\chapter{System Model}
+\label{chap:3}
+
+This chapter sets out what SmartMac AI has to do and how it is put together: requirements, architecture, data model and workflows, then the algorithms behind the AI and decision-support parts.
+
+\section{Requirements}
+The requirements were captured in a product requirements document (PRD) with 26 functional and 9 non-functional requirements. Table~\ref{tab:req} groups the main functional requirements.
+
+\begin{table}[ht!]
+    \centering
+    \caption{Main functional requirements}
+    \begin{tabular}{p{3.5cm}p{9.5cm}}
+      \hline
+      \textbf{Area} & \textbf{Requirement} \\ \hline
+      Intake & Group incoming units into supplier batches; give each unit a unique internal code (MB-YYMM-NNN) and a printable QR label. \\ \hline
+      Specification capture & Read specifications from photographs of the ``About This Mac'' and battery screens; validate them; let the user correct any field. \\ \hline
+      Inspection & Record functional checks and three mandatory locks (Activation Lock, MDM, firmware password) before a unit may be published. \\ \hline
+      Listing & Generate a title and description per configuration; group identical configurations into one listing. \\ \hline
+      Sales & Reserve, sell (channel, payment method, price), return and restock units; keep price history. \\ \hline
+      Reports & Revenue, profit, stock value, sales by channel and model; CSV/Excel export. \\ \hline
+      Assistant & Answer questions in natural language; prepare changes that the user confirms; support undo. \\ \hline
+      Integration & Receive orders from the shop website through a webhook. \\ \hline
+    \end{tabular}
+    \label{tab:req}
+\end{table}
+
+Beyond these functions, the system must be usable only by the shop's administrator, work from a phone camera, cope with a weak connection, record every change in an audit log, keep AI spending under a monthly cap, and never write AI output to the records without validation or confirmation.
+
+\section{Proposed Architecture}
+Figure~\ref{fig:arch} shows the architecture. The client is a Next.js React application, used mostly on a phone. The browser never talks to the database: all data access goes through server-side API routes that hold the Supabase service key. A middleware layer sits in front of every page and route and checks for a signed-in session (Section~\ref{sec:security}). Without one, pages redirect to the login screen and API routes answer with HTTP 401. The shop website's order webhook is the only exception, and it checks its own shared secret. The AI layer can be pointed at Google, OpenAI or Anthropic; it currently uses Google Gemini through the Vercel AI SDK.
+
+\begin{figure}[ht]
+   \centering
+   \begin{tikzpicture}[node distance=0.9cm and 0.6cm, every node/.style={font=\small}]
+   \tikzstyle{box} = [rectangle, rounded corners, draw=black, align=center, minimum height=0.9cm, text width=3.2cm, fill=blue!8]
+   \tikzstyle{ai} = [rectangle, rounded corners, draw=black, align=center, minimum height=0.9cm, text width=3.2cm, fill=orange!20]
+   \tikzstyle{db} = [rectangle, rounded corners, draw=black, align=center, minimum height=0.9cm, text width=3.2cm, fill=green!15]
+   \node[box] (phone) {Phone / browser\\(Next.js + React UI)};
+   \node[box, below=of phone] (api) {Next.js API routes\\(server, validation)};
+   \node[ai, left=of api] (vlm) {Gemini VLM\\spec extraction};
+   \node[ai, right=of api] (agent) {Assistant LLM\\with typed tools};
+   \node[db, below=of api] (pg) {Supabase PostgreSQL\\(units, sales, audit)};
+   \node[db, left=of pg] (st) {Supabase Storage\\(photos)};
+   \node[ai, right=of pg] (search) {Gemini + Google\\Search (market price)};
+   \node[box, below=of pg] (web) {Shop website\\(order webhook)};
+   \draw[arrow] (phone) -- node[right]{HTTPS} (api);
+   \draw[arrow] (api) -- (vlm);
+   \draw[arrow] (api) -- (agent);
+   \draw[arrow] (api) -- (pg);
+   \draw[arrow] (api) -- (st);
+   \draw[arrow] (api) -- (search);
+   \draw[arrow] (web) -- (pg);
+   \end{tikzpicture}
+   \caption{System architecture of SmartMac AI}
+   \label{fig:arch}
+\end{figure}
+
+\section{Data Model}
+The database is \textit{unit-centric}, with one row per physical MacBook and never one row per product with a quantity. Table~\ref{tab:schema} lists the main tables, which five versioned SQL migrations create.
+
+\begin{table}[ht!]
+    \centering
+    \caption{Main database tables}
+    \begin{tabular}{p{4cm}p{9cm}}
+      \hline
+      \textbf{Table} & \textbf{Purpose} \\ \hline
+      \texttt{suppliers}, \texttt{intake\_batches} & Suppliers and the batches in which units arrive. \\ \hline
+      \texttt{mac\_models} & Catalogue of MacBook models, chips, sizes and release years used for validation. \\ \hline
+      \texttt{units} & One row per MacBook: internal code, serial, specifications, condition, status (draft, published, reserved, sold, returned, archived), prices. \\ \hline
+      \texttt{unit\_financials} & Purchase cost per unit (kept separate from public fields). \\ \hline
+      \texttt{unit\_checks} & Functional checks and the three publish locks. \\ \hline
+      \texttt{unit\_photos} & Specification and product photographs in object storage. \\ \hline
+      \texttt{extraction\_runs} & Each AI extraction: model used, raw output, confidences, status. \\ \hline
+      \texttt{listings} & One listing per configuration key, with generated title and description. \\ \hline
+      \texttt{sales}, \texttt{returns}, \texttt{price\_history} & Transactions and price changes. \\ \hline
+      \texttt{audit\_log} & Who changed which field, from which source (app or assistant), old and new value, reason. \\ \hline
+      \texttt{pending\_assistant\_}\newline\texttt{actions} & Changes proposed by the assistant, awaiting confirmation or undo. \\ \hline
+      \texttt{market\_prices} & Cached market price per new-MacBook configuration, with sources and fetch time. \\ \hline
+    \end{tabular}
+    \label{tab:schema}
+\end{table}
+
+Where it can, the database enforces the business rules itself. A database function hands out internal codes atomically. A trigger refuses to publish a unit until all three locks are cleared, its price is above zero and its serial number has at least eight characters. By the owner's decision, a sealed unit may be published without a serial; one that is entered must still pass the length check. Reservations lapse after two days, and a \texttt{pg\_cron} job releases expired ones every 15 minutes.
+
+\section{Workflows}
+
+\subsection{Used-MacBook Intake}
+Figure~\ref{fig:intake} shows how a used MacBook comes in. No record exists until the first photograph is uploaded, so an intake the seller abandons leaves no empty draft behind.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[node distance=0.75cm, every node/.style={font=\small}]
+\node (start) [startstop] {Tap ``Used MacBook''};
+\node (photo) [io, below=of start] {Photograph About and Battery screens};
+\node (draft) [process, below=of photo] {Create draft unit on first upload};
+\node (both) [decision, below=of draft, aspect=2.2, inner sep=1pt] {Both photos?};
+\node (extract) [process, below=of both] {VLM extraction + validation};
+\node (review) [process, below=of extract] {User reviews / corrects fields};
+\node (locks) [decision, below=of review, aspect=2.2, inner sep=1pt] {Locks clear?};
+\node (publish) [startstop, below=of locks] {Publish listing};
+\draw [arrow] (start) -- (photo);
+\draw [arrow] (photo) -- (draft);
+\draw [arrow] (draft) -- (both);
+\draw [arrow] (both) -- node[right]{yes} (extract);
+\draw [arrow] (both.east) -- node[above]{no} ($(both.east -| photo.east)+(0.8,0)$) |- (photo.east);
+\draw [arrow] (extract) -- (review);
+\draw [arrow] (review) -- (locks);
+\draw [arrow] (locks) -- node[right]{yes} (publish);
+\draw [arrow] (locks.west) -- node[above]{no} ($(locks.west -| review.west)+(-0.8,0)$) |- (review.west);
+\end{tikzpicture}
+\caption{Intake workflow for a used MacBook}
+\label{fig:intake}
+\end{figure}
+
+\subsection{Brand-New Sealed MacBooks}
+Sealed units need no inspection photographs. The seller picks the product, chip variant, memory, storage and colour from a catalogue of 18 Apple products (M3 generation onwards), and the form only offers combinations Apple actually sells. Apple's product image is attached automatically, the locks count as clear, and the unit goes straight on sale. Several units of one configuration can be added at once, each with an optional serial number.
+
+\section{AI Specification Extraction}
+For each used unit, the two newest photographs (About screen and battery screen) are sent to the VLM in a single request with an instruction and a typed output schema of 15 fields: model family, display size, release label, chip, memory, storage text, serial number, battery serial number, device name, macOS version, warranty status, cycle count, battery condition, maximum capacity and charger wattage, plus a confidence score in $[0,1]$ for each field. Algorithm~\ref{alg:extract} summarises the extraction and validation procedure.
+
+\begin{algorithm}[ht]
+\caption{Specification extraction and validation}
+\label{alg:extract}
+\begin{algorithmic}[1]
+\Require About photo $P_a$, battery photo $P_b$, model list $\mathcal{M}$, catalogue $\mathcal{C}$
+\For{each model $m \in \mathcal{M}$} \Comment{fallback when a model is overloaded}
+    \State $R \gets \textsc{VLM}_m(P_a, P_b, \text{schema})$
+    \If{$R$ succeeded} \textbf{break} \EndIf
+\EndFor
+\State normalise chip name (``Apple M2'' $\rightarrow$ ``M2''); round storage to advertised size
+\If{serial invalid \textbf{or} serial $=$ battery serial \textbf{or} confidence $< 0.92$} mark serial for review \EndIf
+\For{each other field $f$}
+    \If{confidence$(f) < 0.85$ \textbf{or} value outside plausible range} mark $f$ for review \EndIf
+\EndFor
+\State match $(\text{family}, \text{chip}, \text{year}, \text{size})$ against $\mathcal{C}$; reject inconsistent chips
+\State check serial is not already in the database
+\State \Return validated fields and list of fields needing review
+\end{algorithmic}
+\end{algorithm}
+
+Extraction starts automatically only when both photographs are present; if a photograph is retaken while a run is in progress, a new run is queued with the newest pair.
+
+\section{Market-Price Lookup}
+\label{sec:market}
+For a new MacBook, the market price of a configuration $c$ comes from a language-model request with web search. It asks for current prices at Bangladeshi retailers and returns a JSON object with the typical, lowest and highest price and the sources. If no typical price comes back, the median of the listed shop prices is used. The answer is cached in \texttt{market\_prices} under the key (product, variant, memory, storage) and refreshed only when the seller taps \textit{Check market price} or \textit{Refetch}, which keeps AI calls within quota.
+
+\section{Tool-Using Assistant with Human Confirmation}
+The assistant gets the conversation and a set of typed tools (Appendix~\ref{app:tools}). Read tools (check a serial, search units, stock summary, sales report) return database results, and the model only puts them into words. Write tools never touch the data. They store a pending action and return a confirmation card. Algorithm~\ref{alg:confirm} gives the protocol.
+
+\begin{algorithm}[ht]
+\caption{Confirmation protocol for assistant write actions}
+\label{alg:confirm}
+\begin{algorithmic}[1]
+\Require user message $u$
+\State $(\text{tool}, \text{args}) \gets \textsc{LLM}(u, \text{tools})$
+\If{tool is read-only}
+   \State \Return result of database query
+\Else
+   \State validate args on the server (serial exists, status allows action, price $> 0$)
+   \State store pending action $a$ with args and expiry; show confirmation card
+   \If{user taps \textit{Confirm}}
+      \State apply change in one transaction; write \texttt{audit\_log} (source = assistant)
+      \State keep $a$ undoable
+   \EndIf
+\EndIf
+\end{algorithmic}
+\end{algorithm}
+
+Informal amounts such as ``92k'' or ``1.2 lakh'' are turned into numbers by a deterministic parser, so the language model never does that conversion.
+
+\section{Decision-Support Models}
+Price recommendation and the buyer recommender are implemented and evaluated. A design for demand forecasting is included for completeness, but it is future work, because it needs a sales history that does not yet exist.
+
+\subsection{Price Recommendation}
+\label{sec:price}
+Let $\mathbf{x}_i$ contain the attributes of a used MacBook that are known at intake: chip generation and tier (base, Pro, Max), family (Air or Pro), display size, $\log_2$ memory, $\log_2$ storage, age in years, battery maximum capacity, cycle count (missing values filled with the training median and marked by two indicator features), condition and whether the box is included. Because prices are right-skewed and their effects are multiplicative (a Pro costs a percentage more than an Air, not a fixed amount more), the model predicts the logarithm of the price:
+\begin{equation} \label{eq:price}
+    \ln \hat{p}_i = \beta_0 + \sum_{k} \beta_k \, \frac{x_{ik} - \mu_k}{\sigma_k},
+\end{equation}
+where $\mu_k$ and $\sigma_k$ are the training mean and standard deviation of feature $k$. Three candidates were compared on $\ln p$: ridge regression (a hedonic linear model with an $L_2$ penalty, $\alpha = 1$), a random forest and gradient-boosted trees (XGBoost), against the seller's own method, the median price of the same configuration. Models are compared by
+\begin{equation}
+    \mathrm{MAE} = \frac{1}{n}\sum_{i=1}^{n} |p_i - \hat{p}_i|, \qquad
+    \mathrm{RMSE} = \sqrt{\frac{1}{n}\sum_{i=1}^{n} (p_i - \hat{p}_i)^2}
+\end{equation}
+under leave-one-out cross-validation. Ridge regression was the most accurate (Section~\ref{sec:price-results}) and was adopted. Since it is linear in $\ln p$, $100\,(e^{\beta_k/\sigma_k}-1)$ is the percentage effect of a one-unit change in feature $k$, which explains each suggestion without a separate attribution method.
+
+\textbf{Price warning.} Let $s$ be a robust estimate (scaled median absolute deviation) of the standard deviation of the held-out log errors. A price $p$ entered for a unit is flagged when
+\begin{equation} \label{eq:pricewarn}
+    z = \frac{\ln p - \ln \hat{p}}{s}, \qquad |z| > 2.5,
+\end{equation}
+as \textit{too cheap} ($z < -2.5$) or \textit{too expensive} ($z > 2.5$). A unit graded as faulty (grade C) is never flagged as too cheap, since a low price is expected for it. The suggestion is shown with the range $[\hat{p}\,e^{-s}, \hat{p}\,e^{s}]$, rounded to BDT~500. The model is used only for used Apple-silicon units with complete specifications; sealed units use the market-price lookup of Section~\ref{sec:market} instead, and Intel units, absent from the training data, receive no suggestion.
+
+\subsection{Demand Forecasting, Slow-Stock Discounts and Restocking (Future Work)}
+\label{sec:forecast}
+This design is not implemented. It is recorded here so that it can be built once the system has collected about a year of weekly sales. The weekly sales $y_t$ of each configuration are forecast with simple exponential smoothing
+\begin{equation} \label{eq:ses}
+    \hat{y}_{t+1} = \alpha\, y_t + (1-\alpha)\, \hat{y}_t
+\end{equation}
+and, because many weeks have zero sales, with Croston's method, which smooths the non-zero demand size $z$ and the inter-demand interval $q$ separately:
+\begin{equation} \label{eq:croston}
+    \hat{z}_{t+1} = \alpha z_t + (1-\alpha)\hat{z}_t,\quad
+    \hat{q}_{t+1} = \alpha q_t + (1-\alpha)\hat{q}_t,\quad
+    \hat{y}_{t+1} = \left(1-\frac{\alpha}{2}\right)\frac{\hat{z}_{t+1}}{\hat{q}_{t+1}}
+\end{equation}
+where the factor $(1-\alpha/2)$ is the Syntetos-Boylan bias correction. The expected days to sell a unit of a configuration is derived from the forecast rate. A unit whose listed time $d_i$ exceeds $1.5$ times the expected time is flagged for a discount, and configurations whose forecast demand over the supplier lead time exceeds current stock are flagged for restocking. The baseline is a moving average.
+
+\subsection{Buyer Recommendation with TOPSIS}
+\label{sec:topsis}
+For a buyer with a budget and a use case, hard requirements are applied first: only units that are for sale, within budget, of the requested family (Air or Pro), with at least the requested memory and, when the seller asks, of the requested condition remain. Condition here has two values, the same split the Stock screen shows: new (sealed) and pre-owned (any other grade). These units form the alternatives $i$. Nine criteria $j$ are used: price (the discount price if set, otherwise the selling price; a cost criterion), and chip generation, CPU cores, GPU cores, memory, storage, battery health, condition and screen size (benefit criteria). Condition is encoded ordinally (sealed $=5$, mint $=4$, grade A $=3$, grade B $=2$, grade C $=1$), and a sealed unit's battery health is taken as 100\%. A missing value is replaced by the median of the other alternatives and flagged, so that an unknown field neither rewards nor penalises a unit. The weights $w_j$ depend on the use case (Table~\ref{tab:topsisw}) and are normalised to sum to one.
+
+\begin{table}[ht!]
+    \centering
+    \caption{TOPSIS criterion weights by buyer use case}
+    \begin{tabular}{lcccc}
+      \hline
+      \textbf{Criterion} & \textbf{Student/office} & \textbf{Developer} & \textbf{Photo/video} & \textbf{Best value} \\ \hline
+      Price (cost) & 0.30 & 0.15 & 0.10 & 0.45 \\
+      Chip generation & 0.10 & 0.10 & 0.05 & 0.10 \\
+      CPU cores & 0.05 & 0.20 & 0.15 & 0.05 \\
+      GPU cores & 0.00 & 0.02 & 0.20 & 0.00 \\
+      Memory & 0.10 & 0.25 & 0.20 & 0.10 \\
+      Storage & 0.10 & 0.10 & 0.15 & 0.05 \\
+      Battery health & 0.15 & 0.08 & 0.03 & 0.15 \\
+      Condition & 0.10 & 0.05 & 0.02 & 0.10 \\
+      Screen size & 0.10 & 0.05 & 0.10 & 0.00 \\ \hline
+    \end{tabular}
+    \label{tab:topsisw}
+\end{table}
+
+The decision matrix is vector-normalised and weighted:
+\begin{equation}
+    r_{ij} = \frac{x_{ij}}{\sqrt{\sum_i x_{ij}^2}}, \qquad v_{ij} = w_j\, r_{ij}
+\end{equation}
+With ideal and anti-ideal solutions $A^{+}$ and $A^{-}$, the distances and closeness coefficient are
+\begin{equation} \label{eq:topsis}
+    S_i^{\pm} = \sqrt{\sum_j \left(v_{ij} - v_j^{\pm}\right)^2}, \qquad C_i = \frac{S_i^{-}}{S_i^{+} + S_i^{-}}
+\end{equation}
+and units are ranked by decreasing $C_i$. If all alternatives are identical, or only one remains, every alternative has $C_i=1$. For explanation, each criterion's position between $v_j^{-}$ and $v_j^{+}$ is reported on a 0--1 scale; criteria with weight at least 0.05 where a unit is at or near the best (at least 0.9) are listed as its strengths, and those at or below 0.4 as its weaknesses.
+
+\section{Real-Time Voice Interface}
+\label{sec:voice}
+In addition to typed chat, the assistant offers a hands-free, real-time voice conversation, following the streaming speech-to-text, tool-using LLM and text-to-speech pipeline discussed in Chapter~\ref{chap:2}. By the owner's decision the conversation is English only; Bangla recognition and synthesis are deferred to future work (Chapter~\ref{chap:6}). Two variants are implemented, and the owner chooses one with a switch in the Assistant: a \textit{composed} pipeline built in the application from separate services (Section~\ref{sec:voice-composed}), and a \textit{hosted} agent in which one service listens, thinks and speaks (Section~\ref{sec:voice-agent}). Both use the same system prompt, the same ten tools and the same confirmation protocol.
+
+\subsection{Composed Pipeline}
+\label{sec:voice-composed}
+
+\textbf{Ears.} The browser down-samples microphone audio to 16\,kHz PCM and streams it to Deepgram Nova-3 over a WebSocket, with shop-specific keyterms (model names, ``lakh'', ``serial'') that bias recognition toward the domain vocabulary. The connection authenticates with a 30-second scoped token minted server-side, so the long-lived Deepgram key never reaches the browser. An utterance is marked finished after 200\,ms of silence, or after 1000\,ms with no further words, and is then sent to the assistant in the same way as a typed message.
+
+\textbf{Brain.} The same tool-calling pipeline and confirmation protocol as typed chat (Algorithm~\ref{alg:confirm}) answers the request. A request-level flag routes voice turns to OpenAI (\texttt{gpt-4.1-mini}) when an OpenAI key is configured, for lower latency than the default model, and adds a short set of spoken-reply rules to the system prompt: one or two short sentences, no markdown, amounts written as they are said (``1 lakh 20 thousand taka'', not ``BDT~1,20,000''), and internal codes read digit-group by digit-group (``M B 2612 014''). Because a model told to \emph{say} codes this way sometimes also \emph{passed} them to a tool in the spoken form, the prompt states that tool calls use the written form (MB-2612-014), and the tools convert a spoken code, or a serial number spelled out with spaces, back to the stored form before searching. If the owner speaks two or more words while a reply is playing, playback stops, so the owner can interrupt as in a normal conversation. Voice keeps the confirmation rule unchanged: a misheard amount cannot change a record without a tap on the confirmation card.
+
+\textbf{Mouth.} Replies are split into sentences as they stream in, and a long sentence is also split at its first comma, so speech can start before the reply is complete. Each piece is read aloud with the browser's own speech synthesis. The code also contains an OpenAI text-to-speech path (\texttt{gpt-4o-mini-tts}), which sounds more natural, but it is switched off. The OpenAI account has limited credit, and speech is billed per character on every reply, so the budget is kept for the one text completion per turn. Both paths share one interface, and switching OpenAI speech back on is a one-line change.
+
+\subsection{Hosted Voice Agent}
+\label{sec:voice-agent}
+In the second variant the browser opens a single WebSocket to the Deepgram Voice Agent API \cite{deepgramagent}, authenticated with the same kind of 30-second token. The server supplies the session settings: microphone audio as 16\,kHz PCM, replies as 24\,kHz PCM, recognition with Deepgram's Flux model and the same keyterms plus chip and colour names (``M4 Pro'', ``Space Black''), a reply model run by Deepgram (\texttt{gpt-4.1-mini} at temperature 0.2), a male Aura-2 voice, the spoken-reply system prompt with extra rules for the agent, and the ten assistant tools described as JSON Schema functions. Flux was designed for voice agents and judges the end of a turn from the words as well as the silence, so a short pause while the owner reads a specification off a box is less likely to cut the request in half. A turn ends when the model is 80\% sure the owner has finished, or after four seconds of silence. The agent opens with a greeting chosen by the time of day in Dhaka, and an extra client function lets it close the connection once the owner says goodbye.
+
+When the model calls a tool, the service sends the request to the browser, which forwards it to an application route; the route validates the arguments against the tool's schema and runs the same tool as typed chat. The result goes back to the agent and is also added to the chat, so a write action produces the same confirmation card. If a tool takes longer than 0.9\,s, the browser asks the agent to say a short filler such as ``One moment'', so the owner does not wait in silence. The earlier typed conversation is passed to the agent as context, so the owner can switch from typing to talking in the middle of a task.
+
+The service signals when it hears the owner start to speak, but a cough, a tap on the counter or the agent's own voice from the speaker can raise the same signal. The browser therefore first lowers the reply to 15\% volume and compares the microphone level with the room's background level. About 250\,ms of sound clearly above that level, or a transcript of the owner's words, stops the reply; otherwise it returns to full volume after one second. Two further rules keep what the agent says in line with the screen. The prompt lets it mention a confirmation card only after a tool has returned one, and if it mentions a card that does not exist, the browser sends it a hidden message, once per turn, telling it to call the tool.
+
+The composed pipeline lets each stage be chosen and paid for separately, which is why its speech is free, but its latency is the sum of separate network round trips. The hosted agent removes those round trips and adds natural speech and barge-in handling, at a price per minute of open connection (about US\$0.075 at the Standard tier in December 2026, with the language model included). To limit that cost, the connection is closed after 60 seconds without speech.
+
+Two features of the original design are not implemented: a risk-tiered confirmation in which destructive actions (e.g.\ archiving a unit) additionally require the owner to say or type the last four characters of the serial number, and Bangla recognition and synthesis. Both are carried forward to future work (Chapter~\ref{chap:6}).

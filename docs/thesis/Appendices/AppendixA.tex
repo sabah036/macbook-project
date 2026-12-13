@@ -1,0 +1,25 @@
+\appendix{Assistant Tools}
+\addcontentsline{toc}{chapter}{A\quad Assistant Tools}
+\label{app:tools}
+
+Table~\ref{tab:tools} lists the tools available to the conversational assistant. Read tools return database results; write tools only create a pending action shown as a confirmation card.
+
+\begin{table}[ht!]
+    \centering
+    \caption{Assistant tools}
+    \begin{tabular}{p{4.3cm}p{1.6cm}p{7.1cm}}
+      \hline
+      \textbf{Tool} & \textbf{Type} & \textbf{Description} \\ \hline
+      \texttt{check\_serial} & Read & Look up one MacBook by serial or internal code and report its status; for sold units, include price, date and channel. \\ \hline
+      \texttt{search\_units} & Read & Search by model, chip, memory, storage, status or maximum price; returns up to 15 units with the total number and price range of all matches. \\ \hline
+      \texttt{inventory\_summary} & Read & Stock counts and value: for sale, on hold, in intake, sold. \\ \hline
+      \texttt{recommend\_for\_buyer} & Read & Rank the MacBooks for sale for a buyer's use case, budget, family and minimum memory with TOPSIS; return the top three with match percentage, strengths and weaknesses. \\ \hline
+      \texttt{sales\_report} & Read & Sales for a date range: count, revenue, profit, split by channel and model. \\ \hline
+      \texttt{mark\_sold} & Write & Prepare the sale of one MacBook (price, channel, payment method). \\ \hline
+      \texttt{add\_sealed\_macbook} & Write & Prepare the listing of one or more brand-new sealed MacBooks from the catalogue. \\ \hline
+      \texttt{update\_unit} & Write & Prepare a change of price, discount, condition, notes, or hold status. \\ \hline
+      \texttt{archive\_unit} & Write & Prepare archiving (hiding) a faulty or written-off MacBook. \\ \hline
+      \texttt{add\_macbook} & Redirect & Used MacBooks need photographs; returns a link that opens the camera flow. \\ \hline
+    \end{tabular}
+    \label{tab:tools}
+\end{table}

@@ -9,10 +9,17 @@ import {
   Camera,
   CloudOff,
   Laptop,
+  LogOut,
   RefreshCw,
   ShoppingBag,
 } from 'lucide-react';
 import { flushOfflineQueue, listQueuedUploads } from '@/lib/offline/queue';
+import { getSupabaseBrowserClient } from '@/lib/supabase/client';
+
+async function signOut() {
+  await getSupabaseBrowserClient().auth.signOut().catch(() => undefined);
+  window.location.href = '/login';
+}
 
 const NAV_ITEMS = [
   { href: '/intake', label: 'Intake', icon: Camera },
@@ -102,11 +109,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </span>
           </div>
         )}
+        <button
+          type="button"
+          onClick={signOut}
+          className={`${!isOnline || queuedCount > 0 ? 'mt-2' : 'mt-auto'} flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-slate-200`}
+        >
+          <LogOut className="w-4 h-4" />
+          Sign out
+        </button>
       </aside>
 
       {/* Mobile Top Bar */}
       <header className="no-print md:hidden sticky top-0 z-30 bg-slate-900 text-white px-4 py-3 flex items-center justify-between">
         <span className="font-bold tracking-tight text-sky-400">MacIntake</span>
+        <div className="flex items-center gap-3">
         {(!isOnline || queuedCount > 0) && (
           <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 px-2.5 py-0.5 text-xs text-amber-200">
             {syncing ? (
@@ -117,6 +133,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {!isOnline ? `Offline · ${queuedCount}` : `Syncing · ${queuedCount}`}
           </span>
         )}
+        <button type="button" onClick={signOut} aria-label="Sign out" className="p-1 text-slate-400 hover:text-white">
+          <LogOut className="w-4 h-4" />
+        </button>
+        </div>
       </header>
 
       <main className="flex-1 w-full max-w-5xl mx-auto p-4 md:p-6">{children}</main>

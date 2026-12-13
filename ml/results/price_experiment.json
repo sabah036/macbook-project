@@ -1,0 +1,200 @@
+{
+  "dataset": {
+    "ads": 166,
+    "train_test": 151,
+    "faulty": 13,
+    "collected_on": "2026-12-12"
+  },
+  "method": "leave-one-out; log-price target for ridge/forest/XGBoost; fixed hyper-parameters",
+  "results": {
+    "Median of same config": {
+      "MAE_bdt": 15246.602649006623,
+      "RMSE_bdt": 30280.915148354652,
+      "MAPE_pct": 13.57431941009843,
+      "median_APE_pct": 9.243697478991598,
+      "within_10pct": 52.980132450331126,
+      "MAE_95ci": [
+        11675.826986754966,
+        19798.515397350988
+      ]
+    },
+    "Ridge regression": {
+      "MAE_bdt": 9050.119102570006,
+      "RMSE_bdt": 12833.602329548414,
+      "MAPE_pct": 9.555463524026385,
+      "median_APE_pct": 7.0681847289074655,
+      "within_10pct": 63.576158940397356,
+      "wilcoxon_p_vs_baseline": 0.0006887453927364145,
+      "MAE_95ci": [
+        7607.521132861018,
+        10681.512742018238
+      ]
+    },
+    "Random forest": {
+      "MAE_bdt": 10692.259779048865,
+      "RMSE_bdt": 18603.445218727727,
+      "MAPE_pct": 10.782263825133278,
+      "median_APE_pct": 7.389729328343614,
+      "within_10pct": 61.58940397350994,
+      "wilcoxon_p_vs_baseline": 0.05569350409496923,
+      "MAE_95ci": [
+        8598.26388292758,
+        13336.115662543523
+      ]
+    },
+    "XGBoost": {
+      "MAE_bdt": 10063.74492963576,
+      "RMSE_bdt": 16606.747053431976,
+      "MAPE_pct": 10.367317715443567,
+      "median_APE_pct": 7.26776875,
+      "within_10pct": 63.576158940397356,
+      "wilcoxon_p_vs_baseline": 0.008341231930229377,
+      "MAE_95ci": [
+        8217.749745835059,
+        12418.0023502173
+      ]
+    }
+  },
+  "by_chip_group": {
+    "M1 family": {
+      "n": 86,
+      "Median of same config": 9706.906976744185,
+      "Ridge regression": 7943.856678374075,
+      "Random forest": 9057.160251133237,
+      "XGBoost": 9144.269894622093
+    },
+    "M2": {
+      "n": 30,
+      "Median of same config": 10929.933333333332,
+      "Ridge regression": 9819.436160963456,
+      "Random forest": 8916.441015575318,
+      "XGBoost": 8150.016666666666
+    },
+    "M3 and later / Pro chips": {
+      "n": 35,
+      "Median of same config": 32558.428571428572,
+      "Ridge regression": 11108.949294828486,
+      "Random forest": 16232.06327347602,
+      "XGBoost": 13963.364955357143
+    }
+  },
+  "best_by_MAE": "Ridge regression",
+  "ridge_effect_pct_per_unit": {
+    "chip_gen": 7.047117181277707,
+    "chip_tier": 8.45662541718848,
+    "is_pro_model": 21.321129782355165,
+    "display_in": 9.244492772078816,
+    "log2_ram": 19.645293976667343,
+    "log2_storage": 8.317909546436564,
+    "age_years": -4.902596152105254,
+    "battery_pct": 0.32936282490296787,
+    "cycle_count": -0.012393818857903138,
+    "battery_missing": 1.718144261076704,
+    "cycles_missing": -3.388642991569135,
+    "like_new": 3.672507615084153,
+    "wear_mentioned": -3.215432462651502,
+    "with_box": -1.741437160104109,
+    "refurbished": 39.744778287029625
+  },
+  "price_warning": {
+    "model": "Ridge regression",
+    "robust_sd_of_log_residual": 0.10465736522269635,
+    "threshold_z": 2.5,
+    "normal_ads_flagged": 9,
+    "normal_ads": 151,
+    "false_alarm_rate_pct": 5.960264900662252,
+    "faulty_ads_flagged_too_cheap": 7,
+    "faulty_ads": 13,
+    "flagged_normal_ids": [
+      "U007",
+      "U064",
+      "U065",
+      "U084",
+      "U085",
+      "U086",
+      "U096",
+      "U116",
+      "U129"
+    ],
+    "faulty_detail": [
+      {
+        "id": "U001",
+        "price": 16000,
+        "predicted": 69615,
+        "flagged": true
+      },
+      {
+        "id": "U002",
+        "price": 25000,
+        "predicted": 59334,
+        "flagged": true
+      },
+      {
+        "id": "U004",
+        "price": 30000,
+        "predicted": 61071,
+        "flagged": true
+      },
+      {
+        "id": "U005",
+        "price": 40000,
+        "predicted": 58300,
+        "flagged": true
+      },
+      {
+        "id": "U006",
+        "price": 40500,
+        "predicted": 58720,
+        "flagged": true
+      },
+      {
+        "id": "U008",
+        "price": 49500,
+        "predicted": 64269,
+        "flagged": false
+      },
+      {
+        "id": "U009",
+        "price": 50000,
+        "predicted": 64269,
+        "flagged": false
+      },
+      {
+        "id": "U069",
+        "price": 70000,
+        "predicted": 79752,
+        "flagged": false
+      },
+      {
+        "id": "U093",
+        "price": 130000,
+        "predicted": 148660,
+        "flagged": false
+      },
+      {
+        "id": "U098",
+        "price": 25000,
+        "predicted": 104959,
+        "flagged": true
+      },
+      {
+        "id": "U115",
+        "price": 60000,
+        "predicted": 92294,
+        "flagged": true
+      },
+      {
+        "id": "U130",
+        "price": 200000,
+        "predicted": 149177,
+        "flagged": false
+      },
+      {
+        "id": "U143",
+        "price": 120000,
+        "predicted": 144736,
+        "flagged": false
+      }
+    ]
+  }
+}

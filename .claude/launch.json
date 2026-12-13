@@ -4,8 +4,19 @@
     {
       "name": "macintake",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev:phone"],
+      "runtimeArgs": [
+        "run",
+        "dev:phone"
+      ],
       "port": 3000
+    },
+    {
+      "name": "macintake-local",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "scripts/dev-local.sh"
+      ],
+      "port": 3001
     }
   ]
 }

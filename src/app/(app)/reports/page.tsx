@@ -35,6 +35,14 @@ interface ReportPayload {
     selling_price: number | null;
     status: string;
   }[];
+  pricesToCheck: {
+    id: string;
+    internal_code: string;
+    title: string;
+    selling_price: number | null;
+    suggested_price: number;
+    warning: 'too_cheap' | 'too_expensive';
+  }[];
 }
 
 const RANGES = [
@@ -223,6 +231,32 @@ export default function DashboardPage() {
                     </div>
                     <span className="shrink-0 text-xs font-semibold text-slate-700">
                       {u.days} days · {formatBDT(u.selling_price)}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            </Card>
+          )}
+
+          {data.pricesToCheck.length > 0 && (
+            <Card title="Prices to check" sub="Far from similar used-MacBook asking prices">
+              <div className="divide-y divide-slate-100 text-sm">
+                {data.pricesToCheck.map((u) => (
+                  <Link
+                    key={u.id}
+                    href={`/units/${u.id}`}
+                    className="flex items-center justify-between gap-2 py-2 hover:bg-slate-50"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate font-medium text-slate-900">{u.title}</div>
+                      <div className="font-mono text-[11px] text-slate-500">{u.internal_code}</div>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded-md px-2 py-0.5 text-xs font-semibold ${
+                        u.warning === 'too_cheap' ? 'bg-amber-50 text-amber-800' : 'bg-rose-50 text-rose-800'
+                      }`}
+                    >
+                      {formatBDT(u.selling_price)} · suggested {formatBDT(u.suggested_price)}
                     </span>
                   </Link>
                 ))}

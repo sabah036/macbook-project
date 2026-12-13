@@ -2,6 +2,7 @@ import { toAppStorageUrl } from '@/lib/media/storage-url';
 import { NextResponse } from 'next/server';
 import { calculateDaysInStock } from '@/lib/format/currency';
 import { getSupabaseServerClient } from '@/lib/supabase/server';
+import { parseConditionFilter } from '@/lib/units/condition';
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
@@ -14,7 +15,12 @@ export async function GET(req: Request) {
   const minPrice = searchParams.get('minPrice');
   const maxPrice = searchParams.get('maxPrice');
   const minDays = searchParams.get('minDays');
-  const limit = Number(searchParams.get('limit') || 100);
+  const limit = Math.min(Number(searchParams.get('limit') || 500), 1000);
+  const condition = parseConditionFilter(searchParams.get('condition'));
+  // Paged mode (Stock page): ?page=1&pageSize=20 returns one page plus the total count.
+  const page = Math.max(1, Math.floor(Number(searchParams.get('page')) || 0));
+  const paged = searchParams.has('page');
+  const pageSize = Math.min(Math.max(Math.floor(Number(searchParams.get('pageSize')) || 20), 1), 100);
 
   const supabase = getSupabaseServerClient();
   // Release expired holds on read too, so it works even where pg_cron is unavailable
@@ -23,9 +29,11 @@ export async function GET(req: Request) {
     .from('units')
     .select(
       '*, supplier:suppliers(id, name), unit_financials(cost_price), unit_photos(id, display_path, is_cover, kind)',
+      paged ? { count: 'exact' } : undefined,
     )
     .order('created_at', { ascending: false })
-    .limit(limit);
+    .order('id', { ascending: true });
+  query = paged ? query.range((page - 1) * pageSize, page * pageSize - 1) : query.limit(limit);
 
   // status may be a comma list, e.g. "published,reserved" for what's actually for sale
   if (status && status !== 'all') {
@@ -41,13 +49,19 @@ export async function GET(req: Request) {
   if (supplierId) query = query.eq('supplier_id', supplierId);
   if (minPrice) query = query.gte('selling_price', Number(minPrice));
   if (maxPrice) query = query.lte('selling_price', Number(maxPrice));
+  if (condition === 'new') query = query.eq('condition_grade', 'sealed');
+  if (condition === 'used') query = query.or('condition_grade.is.null,condition_grade.neq.sealed');
+  // Filtered in the query (not after it) so page counts stay right.
+  if (minDays && Number(minDays) > 0) {
+    query = query.lte('received_at', new Date(Date.now() - Number(minDays) * 86_400_000).toISOString());
+  }
   if (q) {
     query = query.or(
       `serial_number.ilike.%${q}%,internal_code.ilike.%${q}%,model_family.ilike.%${q}%,chip.ilike.%${q}%`,
     );
   }
 
-  const { data, error } = await query;
+  const { data, error, count } = await query;
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
@@ -66,8 +80,11 @@ export async function GET(req: Request) {
         cost_price: fin?.cost_price ?? 0,
         days_in_stock: calculateDaysInStock(u.received_at),
       };
-    })
-    .filter((u) => (minDays ? u.days_in_stock >= Number(minDays) : true));
+    });
 
+  if (paged) {
+    const total = count ?? enriched.length;
+    return NextResponse.json({ units: enriched, total, page, pageSize, pages: Math.max(1, Math.ceil(total / pageSize)) });
+  }
   return NextResponse.json({ units: enriched });
 }

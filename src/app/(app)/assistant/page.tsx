@@ -4,7 +4,13 @@ import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, type UIMessage } from 'ai';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Check, Loader2, Plus, RotateCcw, Send, Sparkles, Trash2, Undo2, X } from 'lucide-react';
+import { ArrowRight, Check, Loader2, Mic, Plus, RotateCcw, Send, Sparkles, Square, Trash2, Undo2, X } from 'lucide-react';
+import { SpeechQueue, takeSentences, useLiveEars } from '@/lib/voice/use-voice';
+import { useVoiceAgent } from '@/lib/voice/use-voice-agent';
+import { ConditionBadge } from '@/components/units/ConditionBadge';
+
+const VOICE_MODE_KEY = 'macintake:voice-mode';
+type VoiceMode = 'classic' | 'agent';
 
 // Chat history + confirmation-card state are kept only on this device, so the
 // conversation survives a reload/navigation without needing a server-side store.
@@ -49,6 +55,7 @@ const TOOL_BUSY: Record<string, string> = {
   check_serial: 'Looking up serial…',
   search_units: 'Searching stock…',
   inventory_summary: 'Counting stock…',
+  recommend_for_buyer: 'Ranking MacBooks…',
   sales_report: 'Adding up sales…',
   mark_sold: 'Preparing sale…',
   add_macbook: 'Checking specs…',
@@ -61,6 +68,7 @@ const SUGGESTIONS: { label: string; prompt: string; send: boolean }[] = [
   { label: 'Sales this month', prompt: 'How much did we sell this month?', send: true },
   { label: 'Is a serial sold?', prompt: 'Is serial ', send: false },
   { label: "What's for sale?", prompt: 'What MacBooks are for sale right now?', send: true },
+  { label: 'Recommend for a buyer', prompt: 'Student, budget 1.2 lakh: what should I offer?', send: true },
   { label: 'Mark sold', prompt: 'Mark serial  sold for ', send: false },
   { label: 'Add a MacBook', prompt: 'Add a MacBook Air M2 13-inch, 8 GB, 256 GB, serial ', send: false },
 ];
@@ -86,6 +94,68 @@ function RichText({ text }: { text: string }) {
         }
         return line.trim() ? <p key={i}>{inline(line)}</p> : null;
       })}
+    </div>
+  );
+}
+
+interface ListRow {
+  id?: string;
+  internal_code: string;
+  title: string;
+  price: string;
+  condition?: string;
+  status?: string;
+  match?: string;
+}
+
+/** The MacBooks a search or a Buyer match returned, so "they're on screen" is true */
+function UnitListCard({ heading, rows, footer, moreHref }: { heading: string; rows: ListRow[]; footer?: string; moreHref?: string }) {
+  if (!rows.length) return null;
+  return (
+    <div className="mt-2 w-full max-w-sm overflow-hidden rounded-2xl border border-slate-200 bg-white text-xs shadow-sm">
+      <div className="border-b border-slate-100 px-3 py-2 font-semibold text-slate-700">{heading}</div>
+      <ul className="divide-y divide-slate-100">
+        {rows.map((u, i) => {
+          const body = (
+            <>
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-[13px] font-semibold leading-snug text-slate-900">
+                  {u.match ? <span className="mr-1 text-sky-700">{i + 1}.</span> : null}
+                  {u.title}
+                </span>
+                <span className="shrink-0 font-bold text-slate-900">{u.price}</span>
+              </div>
+              <div className="mt-1 flex items-center gap-1.5 text-slate-500">
+                {u.condition && <ConditionBadge grade={u.condition === 'New' ? 'sealed' : null} showGrade={false} className="!px-1.5 !py-0 !text-[10px]" />}
+                <span className="font-mono">{u.internal_code}</span>
+                {u.status && u.status !== 'For sale' && <span>· {u.status}</span>}
+                {u.match && <span className="ml-auto font-semibold text-slate-700">{u.match} match</span>}
+              </div>
+            </>
+          );
+          return (
+            <li key={u.id ?? u.internal_code}>
+              {u.id ? (
+                <Link href={`/units/${u.id}`} className="block px-3 py-2 active:bg-slate-50">
+                  {body}
+                </Link>
+              ) : (
+                <div className="px-3 py-2">{body}</div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {(footer || moreHref) && (
+        <div className="flex items-center justify-between gap-2 border-t border-slate-100 px-3 py-2 text-slate-500">
+          <span>{footer}</span>
+          {moreHref && (
+            <Link href={moreHref} className="inline-flex shrink-0 items-center gap-1 font-semibold text-sky-700">
+              Open Stock <ArrowRight className="h-3 w-3" />
+            </Link>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -129,7 +199,7 @@ function SerialCard({ data }: { data: SerialPayload }) {
 }
 
 export default function AssistantPage() {
-  const { messages, sendMessage, status, error, regenerate, setMessages } = useChat({
+  const { messages, sendMessage, status, error, regenerate, setMessages, stop } = useChat({
     transport: new DefaultChatTransport({ api: '/api/assistant/chat' }),
   });
   const [input, setInput] = useState('');
@@ -145,6 +215,114 @@ export default function AssistantPage() {
   const inputRef = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const busy = status === 'submitted' || status === 'streaming';
+
+  // Live voice conversation (English): Deepgram listens, the Assistant answers (OpenAI when
+  // configured, for speed), the reply is spoken with the browser's own voice — OpenAI's paid
+  // speech is never used here, to keep the OpenAI key for text replies only.
+  const ttsOpenAI = false;
+  const [speaking, setSpeaking] = useState(false);
+  const mouthRef = useRef<SpeechQueue | null>(null);
+  // The voice turn being spoken: index of the first message that belongs to it, and how much text was spoken
+  const voiceTurn = useRef<{ from: number; spoken: number } | null>(null);
+  const live = useRef({ busy, stop, count: messages.length });
+  live.current = { busy, stop, count: messages.length };
+  const ears = useLiveEars({
+    onUtterance: (text) => {
+      mouthRef.current?.stop();
+      if (live.current.busy) live.current.stop();
+      voiceTurn.current = { from: live.current.count + 1, spoken: 0 };
+      void sendMessage({ text }, { body: { voice: true } });
+    },
+    onSpeech: (partial) => {
+      // The owner started talking over the reply (2+ words, so a cough or echo doesn't count): stop speaking
+      if (partial.trim().split(/\s+/).length >= 2) {
+        mouthRef.current?.stop();
+        voiceTurn.current = null;
+      }
+    },
+  });
+  const talking = ears.state !== 'off';
+
+  // Deepgram Voice Agent mode (prototype): Deepgram listens, thinks and speaks on one connection;
+  // the same assistant tools run here, and their results are added to the chat as tool parts,
+  // so Confirm cards appear exactly as in typed chat.
+  const [voiceMode, setVoiceMode] = useState<VoiceMode>('classic');
+  useEffect(() => {
+    if (localStorage.getItem(VOICE_MODE_KEY) === 'agent') setVoiceMode('agent');
+  }, []);
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  const addMessage = (role: 'user' | 'assistant', parts: UIMessage['parts']) =>
+    setMessages((prev) => [...prev, { id: crypto.randomUUID(), role, parts } as UIMessage]);
+  const agent = useVoiceAgent({
+    onUserText: (text) => addMessage('user', [{ type: 'text', text }]),
+    onAgentText: (text) => addMessage('assistant', [{ type: 'text', text }]),
+    onToolResult: ({ id, name, input, output }) =>
+      addMessage('assistant', [
+        { type: `tool-${name}`, toolCallId: id, state: 'output-available', input, output } as unknown as UIMessage['parts'][number],
+      ]),
+    getHistory: () =>
+      messagesRef.current
+        .map((m) => ({
+          role: m.role as 'user' | 'assistant',
+          content: m.parts
+            .filter((p): p is { type: 'text'; text: string } => p.type === 'text')
+            .map((p) => p.text)
+            .join('\n')
+            .trim(),
+        }))
+        .filter((m) => (m.role === 'user' || m.role === 'assistant') && m.content)
+        .slice(-12),
+  });
+  const agentTalking = agent.state !== 'off';
+  const anyTalking = talking || agentTalking;
+  const toggleVoiceMode = () => {
+    const next: VoiceMode = voiceMode === 'agent' ? 'classic' : 'agent';
+    setVoiceMode(next);
+    localStorage.setItem(VOICE_MODE_KEY, next);
+  };
+  // Speak the reply sentence by sentence while it streams in
+  useEffect(() => {
+    const turn = voiceTurn.current;
+    if (!turn || !mouthRef.current) return;
+    const last = messages[messages.length - 1];
+    const final = status === 'ready' || status === 'error';
+    if (status === 'error') {
+      mouthRef.current.say('Sorry, I could not get an answer. Please try again.');
+      voiceTurn.current = null;
+      return;
+    }
+    if (messages.length - 1 < turn.from || last?.role !== 'assistant') return;
+    const text = last.parts
+      .filter((p): p is { type: 'text'; text: string } => p.type === 'text')
+      .map((p) => p.text)
+      .join('\n');
+    const { sentences, next } = takeSentences(text, turn.spoken, final);
+    turn.spoken = next;
+    sentences.forEach((x) => mouthRef.current?.say(x));
+    if (final) voiceTurn.current = null;
+  }, [messages, status]);
+  useEffect(() => () => mouthRef.current?.stop(), []);
+  const toggleTalk = () => {
+    if (agentTalking) {
+      agent.stop();
+      return;
+    }
+    if (!talking && voiceMode === 'agent') {
+      ears.clearError();
+      void agent.start();
+      return;
+    }
+    if (talking) {
+      ears.stop();
+      mouthRef.current?.stop();
+      voiceTurn.current = null;
+      return;
+    }
+    if (!mouthRef.current) mouthRef.current = new SpeechQueue(ttsOpenAI, setSpeaking);
+    mouthRef.current.unlock(); // must happen inside the tap for phones
+    void ears.start();
+  };
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -319,6 +497,16 @@ export default function AssistantPage() {
           <p className="text-xs text-slate-500">Ask about sales and stock. Changes always ask you to confirm.</p>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={toggleVoiceMode}
+            disabled={anyTalking}
+            aria-label={`Voice mode: ${voiceMode === 'agent' ? 'Agent' : 'Classic'}. Tap to switch.`}
+            title="Classic: Deepgram listens, our assistant answers, browser voice. Agent: Deepgram's Voice Agent does all three (prototype)."
+            className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 disabled:opacity-50"
+          >
+            Voice: {voiceMode === 'agent' ? 'Agent' : 'Classic'}
+          </button>
           {messages.length > 0 && (
             <button
               type="button"
@@ -408,6 +596,32 @@ export default function AssistantPage() {
               if (toolName === 'check_serial' && r?.status === 'found') {
                 return <SerialCard key={tp.toolCallId} data={r as SerialPayload} />;
               }
+              if (toolName === 'search_units') {
+                const s = r as { total?: number; units?: ListRow[]; price_range?: { min: string; max: string } | null };
+                const rows = (s.units ?? []).slice(0, 6);
+                const total = s.total ?? rows.length;
+                const cond = (tp as unknown as { input?: { condition?: string } }).input?.condition;
+                return (
+                  <UnitListCard
+                    key={tp.toolCallId}
+                    heading={total > rows.length ? `Newest ${rows.length} of ${total} MacBooks` : `${total} MacBook${total === 1 ? '' : 's'}`}
+                    rows={rows}
+                    footer={s.price_range ? `${s.price_range.min} – ${s.price_range.max}` : undefined}
+                    moreHref={total > rows.length ? `/inventory${cond === 'new' || cond === 'used' ? `?condition=${cond}` : ''}` : undefined}
+                  />
+                );
+              }
+              if (toolName === 'recommend_for_buyer') {
+                const s = r as { use_case?: string; considered?: number; top?: ListRow[] };
+                return (
+                  <UnitListCard
+                    key={tp.toolCallId}
+                    heading={`Best for ${s.use_case ?? 'this buyer'}`}
+                    rows={s.top ?? []}
+                    footer={s.considered ? `Ranked from ${s.considered} that fit (TOPSIS)` : undefined}
+                  />
+                );
+              }
               return null;
             })}
           </div>
@@ -447,7 +661,97 @@ export default function AssistantPage() {
         ))}
       </div>
 
+      {(talking || ears.error) && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`mt-1.5 rounded-lg px-3 py-2 text-xs ${ears.error ? 'bg-rose-50 text-rose-700' : 'bg-sky-50 text-sky-900'}`}
+        >
+          {ears.error ? (
+            <div className="flex items-center gap-2">
+              <span className="flex-1">{ears.error}</span>
+              <button type="button" aria-label="Dismiss" onClick={ears.clearError}>
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center gap-2 font-semibold">
+                {ears.state === 'connecting' ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" /> Connecting…
+                  </>
+                ) : speaking ? (
+                  <>
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-sky-500" /> Speaking… talk to interrupt
+                  </>
+                ) : busy ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" /> Thinking…
+                  </>
+                ) : (
+                  <>
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-rose-500" /> Listening… speak in English
+                  </>
+                )}
+                <span className="ml-auto font-normal text-slate-500">{ttsOpenAI ? 'Deepgram + OpenAI' : 'Deepgram'}</span>
+              </div>
+              {ears.partial && <p className="mt-1 text-slate-700">“{ears.partial}”</p>}
+            </>
+          )}
+        </div>
+      )}
+
+      {(agentTalking || agent.error) && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`mt-1.5 rounded-lg px-3 py-2 text-xs ${agent.error ? 'bg-rose-50 text-rose-700' : 'bg-violet-50 text-violet-900'}`}
+        >
+          {agent.error ? (
+            <div className="flex items-center gap-2">
+              <span className="flex-1">{agent.error}</span>
+              <button type="button" aria-label="Dismiss" onClick={agent.clearError}>
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 font-semibold">
+              {agent.state === 'connecting' ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Connecting…
+                </>
+              ) : agent.state === 'speaking' ? (
+                <>
+                  <span className="h-2 w-2 animate-pulse rounded-full bg-violet-500" /> Speaking… talk to interrupt
+                </>
+              ) : agent.state === 'thinking' ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Thinking…
+                </>
+              ) : (
+                <>
+                  <span className="h-2 w-2 animate-pulse rounded-full bg-rose-500" /> Listening… speak in English
+                </>
+              )}
+              <span className="ml-auto font-normal text-slate-500">
+                Deepgram Agent{agent.latency.total != null ? ` · ${agent.latency.total.toFixed(1)} s` : ''}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+
       <form onSubmit={submit} className="mt-1.5 flex gap-2">
+        <button
+          type="button"
+          aria-label={anyTalking ? 'End voice conversation' : 'Start voice conversation'}
+          aria-pressed={anyTalking}
+          onClick={toggleTalk}
+          className={`rounded-xl px-3.5 ${anyTalking ? 'bg-rose-600 text-white' : 'bg-white text-slate-800 ring-1 ring-slate-300'}`}
+        >
+          {anyTalking ? <Square className="h-4 w-4 fill-current" /> : <Mic className="h-4 w-4" />}
+        </button>
         <input
           ref={inputRef}
           value={input}

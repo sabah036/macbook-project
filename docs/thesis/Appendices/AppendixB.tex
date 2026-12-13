@@ -1,0 +1,30 @@
+\appendix{Development Prompts}
+\addcontentsline{toc}{chapter}{B\quad Development Prompts}
+\label{app:prompts}
+
+The system was developed with an AI coding assistant. Table~\ref{tab:prompts} lists representative prompts used during the development sessions of December 2026, quoted verbatim (including typing errors), with the issue each addressed. The full log is kept in the project repository (\texttt{docs/PROMPT\_LOG.md}). The initial requirements document and first code version were produced before these sessions. The same sessions were used to draft and revise this report (Section~\ref{sec:ai-dev}); the last prompt in the table started the final round of that work.
+
+\begin{table}[ht!]
+    \centering
+    \caption{Representative development prompts}
+    \begin{tabular}{p{6.6cm}p{6.4cm}}
+      \hline
+      \textbf{Prompt (verbatim)} & \textbf{Issue / outcome} \\ \hline
+      ``make sure the plan we have created is properly implemented. Make sure to run and check the project.'' & Audit against the PRD; security deferred, reservation and naming defects found. \\ \hline
+      ``No need for auth fixes at the moment. Do the other, the main goal is that we need to make sure the app works. Can i run it from my phone as well? for test purpose?'' & Priority set: working core flow first; phone access enabled. \\ \hline
+      ``it works now on my phone but why ai is not caputuring details from picture'' & Empty key override, retired model and chip-name mismatch fixed. \\ \hline
+      ``can you check the logs? i uploaded the photo nothing happens \ldots'' & Logs revealed failed multipart uploads on iPhone; upload path and progress screen rebuilt. \\ \hline
+      ``After two photos are then then start the extraction'' & Extraction waits for both photos; model fallback added. \\ \hline
+      ``Improve UI UX - use mobbin to do the research and apply the changes'' & Screens redesigned from researched mobile patterns. \\ \hline
+      ``Make the App UI changes \ldots Donot list uncessary data that not published. Test as a user.'' & Intake/stock separation; four defects found by end-to-end walkthrough. \\ \hline
+      ``Let's add Vercel AI SDK to implement an AI Chat inside \ldots On dashboard add relevant charts as well.'' & Assistant with tools and confirmation; dashboard charts; SDK upgrade. \\ \hline
+      ``For new macbook listing no need for taking photos. We will taking it from the internet. \ldots'' & Sealed-MacBook catalogue from M3 onwards with Apple images. \\ \hline
+      ``Donot create draft unless a picture is taken \ldots add the current market price \ldots selling price + wholesale cost \ldots'' & Photo-first drafts; three prices; on-demand market-price lookup. \\ \hline
+      ``okay let's store the chats as well of the user in local storage. on stock page - add an option to record sold from table \ldots'' & Chat persistence; sell and status actions in the stock table. \\ \hline
+      ``check for the latest changes and rate it out of 10.'' then ``Yes, fix both'' & Review found a real key in an environment template and Intel Macs priced by the Apple-silicon model; both fixed. \\ \hline
+      ``There will be 1 admin user for now. We will have only login. Since we donot need multi auth since it's for specific company. Maybe roles later on.'' & Single-administrator login with Supabase Auth; sign-up disabled. \\ \hline
+      ``\ldots build-a-voice-agent-javascript have we implemented this version of voice agent?'' then ``Build a prototype'' & Hosted Deepgram voice agent added as a second voice mode; spoken-code defect found and fixed. \\ \hline
+      ``Looks great! Let's finish up the thesis.'' & 50-command assistant evaluation; incomplete search results found by reading every reply, and fixed. \\ \hline
+    \end{tabular}
+    \label{tab:prompts}
+\end{table}

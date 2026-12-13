@@ -13,6 +13,7 @@ import {
   ShieldAlert,
   Sparkles,
   Star,
+  TrendingUp,
 } from 'lucide-react';
 import { ExtractionProgress } from '@/components/intake/ExtractionProgress';
 import { GuidedCameraCapture } from '@/components/intake/GuidedCameraCapture';
@@ -27,6 +28,7 @@ import { calculateMargin, formatBDT } from '@/lib/format/currency';
 import { buildListingDescription, buildListingTitle } from '@/lib/listings/template-builder';
 import { compressProductPhoto } from '@/lib/media/image-utils';
 import { flushOfflineQueue, uploadOrQueuePhoto } from '@/lib/offline/queue';
+import { checkedPriceFor } from '@/lib/pricing/used-price';
 import type {
   ConditionGrade,
   ExtractionRun,
@@ -449,6 +451,7 @@ export default function UnitIntakeWizardPage() {
       unit.unit_checks?.firmware_password_off,
   );
   const margin = calculateMargin(unit.selling_price, unit.cost_price, unit.discount_price);
+  const priceSuggestion = checkedPriceFor(unit, unit.discount_price || unit.selling_price);
 
   const specsMissing = (
     [
@@ -460,13 +463,16 @@ export default function UnitIntakeWizardPage() {
       ['condition_grade', 'condition'],
     ] as const
   )
-    .filter(([k]) => !unit[k])
+    // A sealed (brand-new) MacBook may be listed without a serial.
+    .filter(([k]) => !unit[k] && !(k === 'serial_number' && unit.condition_grade === 'sealed'))
     .map(([, label]) => label);
   const specsDone = specsMissing.length === 0;
   const priceDone = Boolean(unit.selling_price && unit.selling_price > 0);
   const failCount = (unit.unit_checks?.functional_results ?? []).filter((r) => r.status === 'fail').length;
   const publishBlockers = [
-    ...(!unit.serial_number || unit.serial_number.length < 8 ? ['serial number'] : []),
+    ...(unit.condition_grade !== 'sealed' && (!unit.serial_number || unit.serial_number.length < 8)
+      ? ['serial number']
+      : []),
     ...(!locksConfirmed ? ['confirm 3 locks'] : []),
     ...(!priceDone ? ['selling price'] : []),
   ];
@@ -1279,6 +1285,36 @@ export default function UnitIntakeWizardPage() {
           >
           {/* Pricing (FR-7) */}
           <div className="space-y-3">
+            {priceSuggestion && (
+              <div className="space-y-1.5 rounded-xl bg-slate-50 p-3">
+                <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+                  <TrendingUp className="h-4 w-4 text-sky-600" /> Suggested price
+                </span>
+                <div className="text-xs text-slate-600">
+                  {formatBDT(priceSuggestion.price)} · similar ads {formatBDT(priceSuggestion.low)}–{formatBDT(priceSuggestion.high)}
+                </div>
+                {priceSuggestion.warning && (
+                  <div
+                    className={`rounded-lg px-2.5 py-1.5 text-xs font-medium ${
+                      priceSuggestion.warning === 'too_cheap' ? 'bg-amber-50 text-amber-800' : 'bg-rose-50 text-rose-800'
+                    }`}
+                  >
+                    {priceSuggestion.warning === 'too_cheap'
+                      ? 'This looks low next to similar machines. Worth checking it isn’t a typo or a problem with the unit.'
+                      : 'This looks high next to similar machines. It may sit unsold longer at this price.'}
+                  </div>
+                )}
+                {!unit.selling_price && (
+                  <button
+                    type="button"
+                    onClick={() => updateField('selling_price', priceSuggestion.price)}
+                    className="text-xs font-semibold text-sky-700"
+                  >
+                    Use suggested price {formatBDT(priceSuggestion.price)}
+                  </button>
+                )}
+              </div>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
               <label className="space-y-1">
                 <span className="text-xs font-medium text-slate-600">Selling Price *</span>

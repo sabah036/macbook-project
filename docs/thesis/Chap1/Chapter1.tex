@@ -1,0 +1,58 @@
+\chapter{Introduction}
+
+\section{Overview}
+MacBooks are a common sight in Bangladesh's second-hand and grey-import laptop market. A typical reseller buys used units in batches from local or foreign suppliers, checks and photographs each one, posts it on Facebook or a website, and sells it to walk-in customers or online buyers. A grocery shop can count its stock, because twenty bottles of the same oil share one stock-keeping unit. A MacBook shop cannot. Every machine is a \textit{unique} item, with its own serial number, chip, memory, storage, battery health, cycle count, scratches, purchase cost and selling price.
+
+\textit{SmartMac AI} is a phone-first inventory system built for that kind of shop. It follows each unit from intake and inspection through listing, reservation, sale and return. AI is used in three places: (i) a vision-language model (VLM) reads a used MacBook's specification screens from photographs, (ii) a language model with web search looks up the market price of a new MacBook when asked, and (iii) a chat assistant answers business questions and prepares changes that the owner must confirm. The system also suggests prices for used units from a model trained on real market listings, ranks the stock for a given buyer, and lets the owner talk to the assistant. Demand forecasting is left for later, because the shop has no sales history to train it on yet.
+
+\section{Motivation}
+Three observations motivated the work.
+
+\begin{itemize}
+    \item \textbf{Data entry is the bottleneck.} Each used MacBook means copying a 10--12 character serial number, plus the chip, memory, storage and battery figures, off the laptop's own screens. It is slow, and one mistyped character in a serial number breaks the link between the record and the machine.
+    \item \textbf{Decisions are made by feel.} How much to ask for a used unit, when to cut the price of one that is not selling, and which model to buy more of are all decided from experience. Marketplace listings already hold the data to check those guesses, and the shop's own sales will add more over time.
+    \item \textbf{An assistant is only useful if it can be trusted.} Large language models (LLMs) answer questions in plain language, but they also make up numbers and sometimes act without being asked. A shop assistant has to take its figures from the database and leave the records alone until the owner says yes.
+\end{itemize}
+
+\section{Problem Statement}
+Most inventory software counts items by quantity and assumes they are interchangeable. It has no natural place for battery health or a cycle count, and it does nothing to speed up data entry or pricing. The problem this project addresses is:
+
+\begin{quote}
+\textit{How can a small reseller of unique, serialised products (used and new MacBooks) capture inventory data quickly and accurately, interact with it in natural language safely, and receive data-driven recommendations on price, discounting, restocking and buyer matching?}
+\end{quote}
+
+\section{Objectives}
+The aim of the project is to design, implement and evaluate a MacBook inventory system that records each unit individually and uses AI to capture data, answer questions and support pricing and sales decisions. The specific objectives are:
+
+\begin{enumerate}
+    \item Develop a mobile-first web platform for intake batches, unit records, listings, reservations, sales, returns, suppliers and reports, accessible only to the shop's administrator.
+    \item Automate specification capture for used MacBooks by extracting fields from photographs with a vision-language model and validating them against a model catalogue.
+    \item Allow brand-new sealed MacBooks to be listed from a curated catalogue without photographs, with an on-demand market-price lookup.
+    \item Build a conversational assistant that answers questions from database tools and requires explicit user confirmation for every write action, recorded in an audit log.
+    \item Build and evaluate a price-recommendation model for used MacBooks on real market data, and use it to suggest prices and flag unusual ones in the application.
+    \item Implement a TOPSIS-based buyer recommender with a reproducible evaluation protocol.
+    \item Implement a real-time voice interface for the assistant, compare a pipeline built in the application with a hosted voice-agent service, and define how their accuracy, latency and usability will be evaluated.
+\end{enumerate}
+
+\section{Research Questions}
+This project also answers the following questions:
+\begin{enumerate}
+    \item How accurately can a general-purpose vision-language model extract MacBook specifications from photographs of the operating system's information screens?
+    \item Can a tool-using LLM assistant complete common inventory and sales tasks correctly while preventing unintended changes through human-in-the-loop confirmation?
+    \item How well can unit-level attributes (chip, memory, storage, battery health, cycle count, condition, age) predict the selling price of a used MacBook, and which attributes drive the price?
+\end{enumerate}
+
+\section{Scope of the Report}
+Chapters~3--5 describe the components that are \textbf{implemented and verified}: the inventory platform, extraction from photographs, listing of sealed MacBooks from a catalogue, market-price lookup, the single-administrator login, the confirmation-based assistant with its 50-command evaluation, the TOPSIS buyer recommender, and price recommendation with its evaluation on real market data. The English voice interface is implemented in two variants and tested with injected text, but not yet with a microphone or with participants (Section~\ref{sec:voice}). Three experiments are \textbf{designed with a protocol} but not yet run: extraction accuracy, voice accuracy and usability, and the expert-agreement study of the recommender. Demand forecasting is outside the scope of this report and is described as future work. Results not yet measured are marked as such and are not reported as findings.
+
+\section{Assumptions \& Limitations}
+\begin{itemize}
+    \item The shop has kept few structured sales records. The price model is therefore trained on public marketplace listings, and demand forecasting waits until the system has recorded enough sales of its own.
+    \item Listing prices collected from marketplaces are asking prices, not confirmed transaction prices.
+    \item Access is limited to one administrator account, with no self-registration. Staff roles and PostgreSQL row-level security are not yet implemented; all data access goes through server routes that check the login (see Section~\ref{sec:security}).
+    \item The AI services used (Google Gemini, OpenAI and Deepgram) are third-party cloud services with usage quotas or per-use prices; the free Gemini tier used during development limits the number of requests per day.
+    \item The real-time voice interface is English only, by the owner's decision; Bangla speech recognition and synthesis, and a risk-tiered confirmation step for destructive voice actions, are deferred to future work (Chapter~\ref{chap:6}).
+\end{itemize}
+
+\section{Research Outline}
+The rest of the report is structured as follows. \textbf{Chapter \ref{chap:2}} reviews related work on inventory systems, document understanding with OCR and vision-language models, tool-using LLM agents and human-in-the-loop design, price prediction, demand forecasting, multi-criteria decision making and voice interfaces. \textbf{Chapter \ref{chap:3}} introduces the system model, including requirements, architecture, data model, workflows and the algorithms of the AI and decision-support components. \textbf{Chapter \ref{chap:4}} explains the implementation, technology stack, user interface and deployment. \textbf{Chapter \ref{chap:5}} presents the evaluation framework, the verification results, the price-model and assistant experiments, and the experiments still planned. Lastly, \textbf{Chapter \ref{chap:6}} concludes the report and outlines future work.
