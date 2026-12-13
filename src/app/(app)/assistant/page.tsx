@@ -246,9 +246,9 @@ export default function AssistantPage() {
   // Deepgram Voice Agent mode (prototype): Deepgram listens, thinks and speaks on one connection;
   // the same assistant tools run here, and their results are added to the chat as tool parts,
   // so Confirm cards appear exactly as in typed chat.
-  const [voiceMode, setVoiceMode] = useState<VoiceMode>('classic');
+  const [voiceMode, setVoiceMode] = useState<VoiceMode>('agent');
   useEffect(() => {
-    if (localStorage.getItem(VOICE_MODE_KEY) === 'agent') setVoiceMode('agent');
+    if (localStorage.getItem(VOICE_MODE_KEY) === 'classic') setVoiceMode('classic');
   }, []);
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
